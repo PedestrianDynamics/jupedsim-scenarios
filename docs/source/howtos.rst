@@ -9,6 +9,14 @@ Notebooks are grouped by goal. The filename prefixes (``00_``,
 ``01_``, …) are historical and do **not** imply a learning order —
 read whichever section matches what you need to do.
 
+The notebooks use pandas, matplotlib and plotly, and PedPy where they
+analyse a run. None of these is installed with the library; they come
+with the ``viz`` extra:
+
+.. code:: bash
+
+    pip install "jupedsim-scenarios[viz]"
+
 Start here
 ==========
 

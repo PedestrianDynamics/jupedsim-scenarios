@@ -8,10 +8,11 @@
 [![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Python toolkit for running, sweeping, and analyzing
+Python toolkit for running and sweeping
 [JuPedSim](https://www.jupedsim.org/) scenarios authored in the
 [Web-Based JuPedSim](https://github.com/PedestrianDynamics/jupedsim-web-community)
-editor.
+editor. The trajectories it writes are analysed with
+[PedPy](https://pedpy.readthedocs.io/).
 
 > **Intro video (3 min):**
 > [![Watch the intro](https://img.youtube.com/vi/GqVUDMuoSmc/0.jpg)](https://youtu.be/GqVUDMuoSmc?si=qWKOeAVCzjG1vg60)
@@ -118,6 +119,8 @@ print(df.groupby("v0")["evacuation_time"].agg(["mean", "std"]))
 sweep.cleanup()
 ```
 
+`sweep.to_dataframe()` needs pandas, which comes with the `viz` extra.
+
 `run_sweep` walks the cartesian product of `axes`, applies each axis's
 mutator to an isolated `.copy()` of the base, and runs the trials.
 `workers=0` uses one worker per CPU. For sweeps that need a different
@@ -206,6 +209,26 @@ are subsampled automatically for long runs; override with `every_nth_frame`.
 
 See [`02_visualisation`](examples/howtos/02_visualisation.ipynb) for a full
 walkthrough.
+
+## Analysis
+
+Analysis is not part of this library. A run writes a JuPedSim
+trajectory file, which [PedPy](https://pedpy.readthedocs.io/) reads
+directly:
+
+```python
+from pathlib import Path
+
+import pedpy
+
+result = run_scenario(scenario, seed=42)
+traj = pedpy.load_trajectory_from_jupedsim_sqlite(
+    trajectory_file=Path(result.sqlite_file)
+)
+```
+
+See [`run_to_pedpy`](examples/cookbook/run_to_pedpy.ipynb) for a density
+profile computed this way.
 
 ## Documentation
 

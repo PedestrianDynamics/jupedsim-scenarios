@@ -24,10 +24,11 @@ jupedsim-scenarios
 What is jupedsim-scenarios
 ==========================
 
-``jupedsim-scenarios`` is a Python toolkit for running, sweeping, and
-analyzing `JuPedSim <https://www.jupedsim.org/>`_ scenarios authored in
+``jupedsim-scenarios`` is a Python toolkit for running and sweeping
+`JuPedSim <https://www.jupedsim.org/>`_ scenarios authored in
 the `Web-Based JuPedSim <https://github.com/PedestrianDynamics/jupedsim-web-community>`_
-editor.
+editor. The trajectories it writes are analysed with
+:doc:`PedPy <pedpy:index>`.
 
 .. image:: _static/jupedsim-scenarios-demo.gif
    :alt: Demo — a few lines of Python to load and run a scenario
@@ -50,7 +51,7 @@ Where the main :doc:`jupedsim package <jupedsim:index>` exposes the
 simulation primitives (geometry, agents, models, journeys),
 ``jupedsim-scenarios`` operates one level up: it consumes a scenario
 **as exported from the web editor** — a JSON config plus a WKT geometry,
-packaged as a zip — and gives you three things:
+packaged as a zip — and gives you:
 
 - :py:func:`~jupedsim_scenarios.run_scenario` — run one scenario, get
   back a :py:class:`~jupedsim_scenarios.ScenarioResult` with metrics
@@ -65,6 +66,9 @@ packaged as a zip — and gives you three things:
 - :py:func:`~jupedsim_scenarios.run_local` — a plain seed sweep: writes
   ``scenario.json``, ``sweep.json`` and the trial sqlites into one
   directory.
+
+Analysis is not part of the library. See
+:doc:`notebooks/cookbook/run_to_pedpy` for the hand-over to PedPy.
 
 Install
 =======

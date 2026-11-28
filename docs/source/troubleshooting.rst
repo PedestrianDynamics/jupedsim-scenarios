@@ -86,6 +86,33 @@ they will be removed in a future release.
     # New
     scenario.set_agent_params(0, desired_speed=1.2)
 
+``ModuleNotFoundError: No module named 'pandas'`` (or ``matplotlib``, ``plotly``, ``pedpy``)
+============================================================================================
+
+The library installs with ``jupedsim``, ``shapely``, ``numpy`` and
+``joblib`` only. Four calls need more:
+
+- ``Scenario.plot()`` needs matplotlib.
+- ``ScenarioResult.trajectory_dataframe()`` and
+  ``SweepResult.to_dataframe()`` need pandas.
+- ``ScenarioResult.visualise()`` needs plotly, pandas and PedPy.
+
+All of them come with the ``viz`` extra:
+
+.. code:: bash
+
+    pip install "jupedsim-scenarios[viz]"
+
+Where are ``jps-scenarios`` and the HTML report?
+================================================
+
+Both were removed. Run scenarios and sweeps from Python with
+:py:func:`~jupedsim_scenarios.run_scenario`,
+:py:func:`~jupedsim_scenarios.run_sweep` and
+:py:func:`~jupedsim_scenarios.run_local`. For analysis, load the
+trajectory files with PedPy, see
+:doc:`notebooks/cookbook/run_to_pedpy`.
+
 ``load_scenario`` fails on my file
 ==================================
 

@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "jupedsim-scenarios"
 version = "0.11.0"
-description = "Run, sweep, and analyze JuPedSim scenarios from the web-app JSON schema."
+description = "Run and sweep JuPedSim scenarios from the web-app JSON schema."
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.11"
