@@ -64,7 +64,6 @@ def test_plot_show_journeys_false_draws_no_arrows():
 
 def test_plot_overlays_trajectories():
     pytest.importorskip("matplotlib").use("Agg")
-    pytest.importorskip("pedpy")
 
     scenario = load_scenario(JOURNEY_SCENARIO)
     result = run_scenario(scenario, seed=42)

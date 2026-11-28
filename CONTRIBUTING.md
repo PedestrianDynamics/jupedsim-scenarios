@@ -16,7 +16,6 @@ Verify the install:
 
 ```bash
 python -c "import jupedsim_scenarios; print(jupedsim_scenarios.__version__)"
-jps-scenarios --version
 ```
 
 ## Local checks
@@ -78,5 +77,5 @@ the pending API cleanups tracked across minor versions.
 
 Open an issue at
 <https://github.com/PedestrianDynamics/jupedsim-scenarios/issues>.
-Include the package version (`jps-scenarios --version`), the
+Include the package version (`python -c "import jupedsim_scenarios; print(jupedsim_scenarios.__version__)"`), the
 JuPedSim version, your platform, and a minimal reproducer.

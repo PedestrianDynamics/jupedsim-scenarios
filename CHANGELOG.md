@@ -5,6 +5,33 @@ All notable changes to `jupedsim-scenarios` are recorded here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Preparation for JuPedSim 2.0 and for moving this library into JuPedSim:
+the core now installs with `jupedsim`, `shapely`, `numpy` and `joblib`
+only.
+
+### Removed
+
+- The `jps-scenarios` command (`run`, `sweep`, `report`) and the module
+  `jupedsim_scenarios.cli`. Use `run_scenario`, `run_sweep` and
+  `run_local` from Python.
+- `jupedsim_scenarios.report` and its HTML report. Analysis is done with
+  PedPy on the trajectory files.
+- `ScenarioResult.as_pedpy_trajectory()`. Load the trajectory with
+  `pedpy.load_trajectory_from_jupedsim_sqlite(trajectory_file=...)` on
+  `result.sqlite_file`.
+
+### Changed
+
+- `pandas` and `pedpy` are no longer installed with the library. They
+  are part of the `viz` extra: `pandas` for
+  `ScenarioResult.trajectory_dataframe()` and `SweepResult.to_dataframe()`,
+  `pedpy` because JuPedSim's animation helper behind
+  `ScenarioResult.visualise()` imports it.
+- `Scenario.plot(trajectories=...)` draws the agent paths with
+  matplotlib and no longer needs PedPy.
+
 ## [0.11.0] — 2026-11-07
 
 ### Added

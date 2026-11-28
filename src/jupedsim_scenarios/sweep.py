@@ -66,7 +66,7 @@ def _run_trial(
 
     A trial that raises (for example a per-seed placement failure after
     ``scale_agents``) must not abort the sweep: the other trials still
-    run, the sweep is saved, and ``report`` lists the failure.
+    run, and the sweep is saved with the failure recorded.
     """
     apply_quiet_from_env()
     try:
@@ -131,8 +131,8 @@ class SweepResult:
     axes: dict[str, list[Any]] = field(default_factory=dict)
     seeds: list[int | None] = field(default_factory=list)
     # Free-form sweep-level metadata persisted by ``save``: ``run_sweep``
-    # records ``wall_clock_s``; the CLI adds scale factor, mode and the
-    # scenario snapshot so ``jps-scenarios report`` can read them back.
+    # records ``wall_clock_s``; ``run_local`` adds scale factor, mode and
+    # the scenario snapshot.
     meta: dict[str, Any] = field(default_factory=dict)
 
     def __len__(self) -> int:

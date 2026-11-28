@@ -7,8 +7,8 @@ files can be diffed directly::
 
     python scripts/golden_record.py [--seed 1]
 
-Every fixture runs through the CLI in a fresh process, matching how the
-golden test and a user run it.
+Every fixture runs in a fresh process, matching how the golden test
+runs it.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ GOLDEN = ROOT / "tests" / "golden"
 sys.path.insert(0, str(GOLDEN))
 
 from hash_trajectory import hash_trajectory  # noqa: E402
-from run_fixture import run_fixture_cli  # noqa: E402
+from run_fixture import run_fixture  # noqa: E402
 
 
 def _effective_dt(sqlite_path: pathlib.Path) -> float:
@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     with tempfile.TemporaryDirectory() as tmp:
         for fixture in fixtures:
             out = pathlib.Path(tmp) / f"{fixture.name}.sqlite"
-            summary = run_fixture_cli(fixture, seed=args.seed, dt=None, output_path=out)
+            summary = run_fixture(fixture, seed=args.seed, dt=None, output_path=out)
             entry = {
                 "seed": args.seed,
                 "dt": _effective_dt(out),

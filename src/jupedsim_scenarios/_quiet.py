@@ -1,9 +1,9 @@
-"""Keep the CLI's terminal output to its own lines.
+"""Keep a caller's terminal output to its own lines.
 
 Some dependencies (PedPy 1.5 for one) install a root logging handler at
 INFO level on import, which turns this library's diagnostic ``logger.info``
-calls into a wall of text for every trial. The CLI therefore lowers the
-library logger to WARNING unless ``--verbose`` is given. Sweep workers are
+calls into a wall of text for every trial. A caller can therefore lower
+the library logger to WARNING. Sweep workers are
 separate processes, so the choice travels through an environment variable
 that ``_run_trial`` reads on the worker side.
 """
@@ -22,7 +22,7 @@ def quiet_library_logging() -> None:
 
 
 def request_quiet(quiet: bool) -> None:
-    """Called once by the CLI: apply in this process and mark it for workers."""
+    """Apply in this process and mark it for workers."""
     if not quiet:
         os.environ.pop(QUIET_ENV, None)
         return

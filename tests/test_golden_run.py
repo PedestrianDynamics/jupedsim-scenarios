@@ -11,8 +11,8 @@ the two spawner implementations). Such a fixture still runs, so a fix is
 noticed as an unexpected pass.
 
 Each fixture is skipped when the file has no entry for it; the whole
-module is skipped when the file is missing. Fixtures run through the
-CLI in a fresh process each (see ``tests/golden/run_fixture.py``).
+module is skipped when the file is missing. Fixtures run in a fresh
+process each (see ``tests/golden/run_fixture.py``).
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ EXPECTED_FILE = GOLDEN / "expected.json"
 
 sys.path.insert(0, str(GOLDEN))
 from hash_trajectory import hash_trajectory  # noqa: E402
-from run_fixture import run_fixture_cli  # noqa: E402
+from run_fixture import run_fixture  # noqa: E402
 
 if not EXPECTED_FILE.exists():
     pytest.skip("tests/golden/expected.json not present", allow_module_level=True)
@@ -47,7 +47,7 @@ def test_golden_run_matches_app(name, tmp_path):
         pytest.skip(f"no expected entry for {name}")
 
     out = tmp_path / f"{name}.sqlite"
-    summary = run_fixture_cli(
+    summary = run_fixture(
         FIXTURES / name, seed=int(expected["seed"]), dt=expected.get("dt"), output_path=out
     )
     matches = hash_trajectory(out) == expected["hash"] and summary["evacuation_time"] == pytest.approx(

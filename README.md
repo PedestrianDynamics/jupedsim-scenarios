@@ -53,7 +53,7 @@ Already writing vanilla `jupedsim` code by hand? See
 the same bottleneck study in ~45 lines of vanilla JuPedSim vs. ~10
 lines here, plus a parameters × seeds sweep in one call.
 
-### Quick CLI: run a ZIP and bundle the trajectory
+### Quick script: run a ZIP and bundle the trajectory
 
 [`examples/run_zip.py`](examples/run_zip.py) loads a scenario ZIP,
 runs it, prints summary metrics (evacuation time, wall-clock time,
@@ -116,11 +116,10 @@ mutator to an isolated `.copy()` of the base, and runs the trials.
 scenario *shape* per trial — geometry that depends on the parameters,
 journeys that vary — use `run_sweep_from_factory` instead.
 
-For the plain seed sweep the CLI runs, `run_local(scenario, out_dir=...,
-seeds=10, workers=4)` loads the scenario, runs the seeds and writes
-`scenario.json` plus `sweep.json` next to the trial sqlites, ready for
-`jps-scenarios report`. It prints nothing; pass `progress=` to render
-per-trial completion yourself.
+For a plain seed sweep, `run_local(scenario, out_dir=..., seeds=10,
+workers=4)` loads the scenario, runs the seeds and writes
+`scenario.json` plus `sweep.json` next to the trial sqlites. It prints
+nothing; pass `progress=` to render per-trial completion yourself.
 
 For deeper coverage see the how-to notebooks:
 
@@ -199,16 +198,6 @@ are subsampled automatically for long runs; override with `every_nth_frame`.
 
 See [`02_visualisation`](examples/howtos/02_visualisation.ipynb) for a full
 walkthrough.
-
-## Command line
-
-```
-jps-scenarios run scenario.json --seed 42 --out trajectory.sqlite
-```
-
-Runs a single scenario and prints a one-line JSON summary
-(`evacuation_time`, agent counts, `sqlite_file`) to stdout. Useful in CI
-or scripted pipelines; notebook workflows should stay on the Python API.
 
 ## Documentation
 

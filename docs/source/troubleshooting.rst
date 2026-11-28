@@ -100,10 +100,6 @@ If you have a bare ``.json`` without an embedded WKT geometry, the
 loader cannot reconstruct the geometry — point it at the directory
 or zip that holds the matching ``.wkt`` file.
 
-The ``jps-scenarios run`` CLI routes through the same
-``load_scenario`` and accepts all three input shapes (zip,
-directory, self-contained JSON).
-
 Sphinx docs build fails on notebook execution
 =============================================
 

@@ -1,4 +1,4 @@
-"""Tests for run_local, the library form of ``jps-scenarios sweep``."""
+"""Tests for run_local."""
 
 from __future__ import annotations
 

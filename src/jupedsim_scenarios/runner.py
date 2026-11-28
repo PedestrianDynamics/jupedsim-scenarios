@@ -428,6 +428,30 @@ _MODEL_PARAM_KEYS = frozenset({
 # ---------------------------------------------------------------------------
 
 
+def _agent_paths(trajectories) -> list[tuple[list[float], list[float]]]:
+    """One ``(xs, ys)`` path per agent, in frame order."""
+    sqlite_file = getattr(trajectories, "sqlite_file", None)
+    if sqlite_file:
+        if not os.path.exists(sqlite_file):
+            raise FileNotFoundError("No trajectory SQLite file available")
+        con = sqlite3.connect(sqlite_file)
+        try:
+            rows = con.execute(
+                "SELECT id, pos_x, pos_y FROM trajectory_data ORDER BY id, frame"
+            ).fetchall()
+        finally:
+            con.close()
+    else:
+        data = trajectories.data.sort_values(["id", "frame"])
+        rows = list(zip(data["id"], data["x"], data["y"], strict=True))
+    paths: dict[Any, tuple[list[float], list[float]]] = {}
+    for agent_id, x, y in rows:
+        xs, ys = paths.setdefault(agent_id, ([], []))
+        xs.append(x)
+        ys.append(y)
+    return list(paths.values())
+
+
 @dataclass(repr=False)
 class Scenario:
     """A loaded scenario ready for inspection and execution."""
@@ -634,9 +658,10 @@ class Scenario:
         order.
 
         Pass ``trajectories`` — a :class:`ScenarioResult` from a completed run,
-        or a ``pedpy.TrajectoryData`` — to overlay the agent paths on the
-        geometry via :func:`pedpy.plot_trajectories`. A single call then shows
-        the plan (exits, journeys) and what the agents actually did::
+        or an object with a ``data`` table of ``id``, ``frame``, ``x``, ``y``
+        (such as a ``pedpy.TrajectoryData``) — to overlay the agent paths on
+        the geometry. A single call then shows the plan (exits, journeys) and
+        what the agents actually did::
 
             result = run_scenario(scenario, seed=42)
             scenario.plot(trajectories=result)
@@ -818,24 +843,9 @@ class Scenario:
                 )
 
     def _plot_trajectories(self, ax, trajectories) -> None:
-        import pedpy
-
-        traj = (
-            trajectories.as_pedpy_trajectory()
-            if hasattr(trajectories, "as_pedpy_trajectory")
-            else trajectories
-        )
-        # walkable_area=None: the plan geometry is already drawn above, so we
-        # only want pedpy to add the agent paths on top of it. Thin, faint
-        # lines keep dense bundles legible over the labelled plan (pedpy
-        # defaults to width 1.0 / alpha 1.0, which crowds the figure).
-        pedpy.plot_trajectories(
-            traj=traj,
-            walkable_area=None,
-            axes=ax,
-            traj_width=0.4,
-            traj_alpha=0.3,
-        )
+        # Thin, faint lines keep dense bundles legible over the labelled plan.
+        for xs, ys in _agent_paths(trajectories):
+            ax.plot(xs, ys, color="#1f77b4", linewidth=0.4, alpha=0.3)
 
     # -- resolver helpers (private) -----------------------------------------
 
@@ -1273,7 +1283,7 @@ class Scenario:
         would overflow or cannot place the scaled count,
         :class:`CapacityError` is raised and nothing is changed. The dry
         run is seed-specific: a count that fits with ``self.seed`` may not
-        fit with another seed. ``jps-scenarios sweep`` applies it once for
+        fit with another seed. :func:`run_local` applies it once for
         the base seed, so a per-seed placement failure is still possible
         and is recorded as a failed trial. Distributions in
         ``by_percentage`` mode already follow their area and are left
@@ -1439,7 +1449,7 @@ class ScenarioResult:
 
     @property
     def walkable_polygon(self):
-        """Walkable area as a Shapely Polygon (for pedpy analysis)."""
+        """Walkable area as a Shapely Polygon."""
         return self.metrics.get("walkable_polygon")
 
     def trajectory_dataframe(self):
@@ -1461,30 +1471,6 @@ class ScenarioResult:
         finally:
             con.close()
         return df
-
-    def as_pedpy_trajectory(self):
-        """Return the trajectory as a ``pedpy.TrajectoryData``.
-
-        Thin adapter so scientists doing pedpy analysis don't have to
-        rebuild the dataframe and look up the frame rate themselves::
-
-            result = run_scenario(scenario, seed=42)
-            traj = result.as_pedpy_trajectory()
-            pedpy.compute_classic_density(traj=traj, ...)
-
-        pedpy is already a hard dependency of this package (used
-        internally for ``WalkableArea`` etc.) so the import is direct.
-        """
-        import pedpy
-
-        df = self.trajectory_dataframe()
-        # pedpy only needs id, frame, x, y. The orientation columns
-        # would be silently ignored, but slicing keeps the contract
-        # tight and avoids surprises if pedpy ever tightens its schema.
-        return pedpy.TrajectoryData(
-            data=df[["id", "frame", "x", "y"]],
-            frame_rate=self.frame_rate,
-        )
 
     def visualise(
         self,

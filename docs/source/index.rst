@@ -11,7 +11,6 @@ jupedsim-scenarios
    Choosing an entrypoint <choosing_an_entrypoint>
    How-tos <howtos>
    Cookbook <cookbook>
-   CLI reference <cli>
    Troubleshooting <troubleshooting>
    API reference <api/jupedsim_scenarios/index>
 
@@ -63,9 +62,9 @@ packaged as a zip — and gives you three things:
 - :py:func:`~jupedsim_scenarios.run_sweep_from_factory` — factory-style
   sweeps for studies where the geometry itself depends on the trial
   parameters.
-- :py:func:`~jupedsim_scenarios.run_local` — the seed sweep behind
-  ``jps-scenarios sweep``: writes ``scenario.json``, ``sweep.json`` and
-  the trial sqlites into one directory, ready for ``jps-scenarios report``.
+- :py:func:`~jupedsim_scenarios.run_local` — a plain seed sweep: writes
+  ``scenario.json``, ``sweep.json`` and the trial sqlites into one
+  directory.
 
 Install
 =======
@@ -104,7 +103,6 @@ Where to next
 - :doc:`choosing_an_entrypoint` — decision table mapping goals to
   API calls.
 - :doc:`troubleshooting` — common pitfalls and their fixes.
-- :doc:`cli` — ``jps-scenarios`` command-line reference.
 
 Citation
 ========
@@ -119,7 +117,7 @@ is in place.
 Status
 ======
 
-Single-run, Monte Carlo sweeps (multi-process), save/resume of
-sweeps, and a ``jps-scenarios`` CLI are shipped. See the
+Single-run, Monte Carlo sweeps (multi-process) and save/resume of
+sweeps are shipped. See the
 `CHANGELOG <https://github.com/PedestrianDynamics/jupedsim-scenarios/blob/main/CHANGELOG.md>`_
 for the full release history.
