@@ -85,8 +85,16 @@ Quick start
 
     print(result.evacuation_time)        # seconds
     print(result.agents_evacuated, "/", result.total_agents)
-    df = result.trajectory_dataframe()   # pandas DataFrame
+    print(result.sqlite_file)            # the trajectory, as written by JuPedSim
     result.cleanup()
+
+``result.trajectory_dataframe()`` returns the trajectory as a pandas
+DataFrame. pandas is not installed with the library; it comes with the
+``viz`` extra:
+
+.. code:: bash
+
+    pip install "jupedsim-scenarios[viz]"
 
 In a hurry? The :doc:`5-minute quickstart <notebooks/howtos/00_quickstart>`
 uses a tiny scenario shipped with the repo — no web-editor export

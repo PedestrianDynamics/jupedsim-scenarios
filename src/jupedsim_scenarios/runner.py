@@ -428,22 +428,8 @@ _MODEL_PARAM_KEYS = frozenset({
 # ---------------------------------------------------------------------------
 
 
-def _agent_paths(trajectories) -> list[tuple[list[float], list[float]]]:
-    """One ``(xs, ys)`` path per agent, in frame order."""
-    sqlite_file = getattr(trajectories, "sqlite_file", None)
-    if sqlite_file:
-        if not os.path.exists(sqlite_file):
-            raise FileNotFoundError("No trajectory SQLite file available")
-        con = sqlite3.connect(sqlite_file)
-        try:
-            rows = con.execute(
-                "SELECT id, pos_x, pos_y FROM trajectory_data ORDER BY id, frame"
-            ).fetchall()
-        finally:
-            con.close()
-    else:
-        data = trajectories.data.sort_values(["id", "frame"])
-        rows = list(zip(data["id"], data["x"], data["y"], strict=True))
+def _group_paths(rows) -> list[tuple[list[float], list[float]]]:
+    """One ``(xs, ys)`` path per agent from ``(id, x, y)`` rows in frame order."""
     paths: dict[Any, tuple[list[float], list[float]]] = {}
     for agent_id, x, y in rows:
         xs, ys = paths.setdefault(agent_id, ([], []))
@@ -844,7 +830,12 @@ class Scenario:
 
     def _plot_trajectories(self, ax, trajectories) -> None:
         # Thin, faint lines keep dense bundles legible over the labelled plan.
-        for xs, ys in _agent_paths(trajectories):
+        if isinstance(trajectories, ScenarioResult):
+            paths = trajectories._agent_paths()
+        else:
+            data = trajectories.data.sort_values(["id", "frame"])
+            paths = _group_paths(zip(data["id"], data["x"], data["y"], strict=True))
+        for xs, ys in paths:
             ax.plot(xs, ys, color="#1f77b4", linewidth=0.4, alpha=0.3)
 
     # -- resolver helpers (private) -----------------------------------------
@@ -1471,6 +1462,20 @@ class ScenarioResult:
         finally:
             con.close()
         return df
+
+    def _agent_paths(self) -> list[tuple[list[float], list[float]]]:
+        """One ``(xs, ys)`` path per agent, in frame order."""
+        if not self.sqlite_file or not os.path.exists(self.sqlite_file):
+            raise FileNotFoundError("No trajectory SQLite file available")
+
+        con = sqlite3.connect(self.sqlite_file)
+        try:
+            rows = con.execute(
+                "SELECT id, pos_x, pos_y FROM trajectory_data ORDER BY id, frame"
+            ).fetchall()
+        finally:
+            con.close()
+        return _group_paths(rows)
 
     def visualise(
         self,

@@ -36,8 +36,16 @@ from jupedsim_scenarios import load_scenario, run_scenario
 scenario = load_scenario("my_scenario.zip")
 result = run_scenario(scenario, seed=42)
 print(result.evacuation_time)
-df = result.trajectory_dataframe()
+print(result.sqlite_file)  # the trajectory, as written by JuPedSim
 result.cleanup()
+```
+
+`result.trajectory_dataframe()` returns the trajectory as a pandas
+DataFrame. pandas is not installed with the library; it comes with the
+`viz` extra:
+
+```bash
+pip install "jupedsim-scenarios[viz]"
 ```
 
 `load_scenario` accepts a ZIP archive, a directory containing
@@ -173,7 +181,7 @@ are in `scripts/population_presets/README.md`.
 
 ## Visualisation
 
-Visualisation needs the optional `viz` extra (matplotlib + plotly):
+Visualisation needs the optional `viz` extra (matplotlib, plotly, pandas, pedpy):
 
 ```bash
 pip install "jupedsim-scenarios[viz]"

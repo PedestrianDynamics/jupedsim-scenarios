@@ -20,7 +20,7 @@ classifiers = [
     "Topic :: Scientific/Engineering",
 ]
 dependencies = [
-    "jupedsim>=1.4",
+    "jupedsim>=1.4,<2",
     "shapely>=2.0",
     "numpy>=1.24",
     "joblib>=1.3",

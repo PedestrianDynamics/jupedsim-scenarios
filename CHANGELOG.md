@@ -19,8 +19,8 @@ only.
 - `jupedsim_scenarios.report` and its HTML report. Analysis is done with
   PedPy on the trajectory files.
 - `ScenarioResult.as_pedpy_trajectory()`. Load the trajectory with
-  `pedpy.load_trajectory_from_jupedsim_sqlite(trajectory_file=...)` on
-  `result.sqlite_file`.
+  `pedpy.load_trajectory_from_jupedsim_sqlite(trajectory_file=Path(result.sqlite_file))`,
+  with `Path` from `pathlib`; PedPy does not accept the path as a string.
 
 ### Changed
 
@@ -31,6 +31,8 @@ only.
   `ScenarioResult.visualise()` imports it.
 - `Scenario.plot(trajectories=...)` draws the agent paths with
   matplotlib and no longer needs PedPy.
+- The library requires `jupedsim>=1.4,<2`. It writes trajectories with
+  the SQLite writer, which JuPedSim 2.0 no longer has.
 
 ## [0.11.0] — 2026-11-07
 
