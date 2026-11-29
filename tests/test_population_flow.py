@@ -155,7 +155,7 @@ def test_flow_mix_reaches_runner_end_to_end():
         for _ in range(2000):
             runner.step()
             for agent in runner.simulation.agents():
-                speeds.add(round(runner.simulation.agent(agent.id).model.desired_speed, 6))
+                speeds.add(round(runner.simulation.agent(agent.id).state.desired_speed, 6))
             total = sum(runner._agent_counter_per_source)
             if total >= 40:
                 break

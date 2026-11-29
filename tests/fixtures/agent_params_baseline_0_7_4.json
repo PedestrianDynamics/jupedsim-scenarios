@@ -54,7 +54,7 @@
     "range_geometry_repulsion": 0.02,
     "range_neighbor_repulsion": 0.1,
     "strength_geometry_repulsion": 5.0,
-    "strength_neighbor_repulsion": 8.0,
+    "strength_neighbor_repulsion": 2.6,
     "time_gap": 1.0
   },
   "CollisionFreeSpeedModelV3-app_defaults": {

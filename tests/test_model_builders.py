@@ -52,11 +52,11 @@ def test_v2_agent_time_gap_comes_from_model_params():
     # reached the agents.
     from types import SimpleNamespace
 
-    from jupedsim_scenarios.simulation_init import create_agent_parameters
+    from jupedsim_scenarios.simulation_init import create_agent_state
 
     def time_gap(global_params):
-        return create_agent_parameters(
-            "CollisionFreeSpeedModelV2", (0.0, 0.0), {}, global_params
+        return create_agent_state(
+            "CollisionFreeSpeedModelV2", {}, global_params
         ).time_gap
 
     assert time_gap(SimpleNamespace(time_gap=1.7)) == pytest.approx(1.7)
@@ -65,9 +65,9 @@ def test_v2_agent_time_gap_comes_from_model_params():
 
 
 def _agent(model_type, global_params):
-    from jupedsim_scenarios.simulation_init import create_agent_parameters
+    from jupedsim_scenarios.simulation_init import create_agent_state
 
-    return create_agent_parameters(model_type, (0.0, 0.0), {}, global_params)
+    return create_agent_state(model_type, {}, global_params)
 
 
 def test_v3_agent_params_come_from_v3_keys():

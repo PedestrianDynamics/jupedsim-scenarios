@@ -71,18 +71,19 @@ def test_set_model_params_accepts_known_kwargs_across_models():
     s.set_model_params(wd_sigma=0.5)
 
 
-def test_build_model_forwards_warpdriver_params():
+def test_build_model_forwards_warpdriver_params(monkeypatch):
     # wd_* keys must reach the jps.WarpDriverModel constructor instead of
     # being dropped by a builder that ignores sim_params.
     import jupedsim as jps
 
     from jupedsim_scenarios.runner import _build_model
 
-    model = _build_model("WarpDriverModel", {"wd_sigma": 0.5, "wd_time_horizon": 3.0})
-    assert model.sigma == 0.5
-    assert model.time_horizon == 3.0
-    # Untouched keys keep upstream defaults, whatever jupedsim ships.
-    assert model.step_size == jps.WarpDriverModel().step_size
+    received = {}
+    monkeypatch.setattr(jps, "WarpDriverModel", lambda **kwargs: received.update(kwargs))
+
+    _build_model("WarpDriverModel", {"wd_sigma": 0.5, "wd_time_horizon": 3.0})
+    assert received["sigma"] == 0.5
+    assert received["time_horizon"] == 3.0
 
 
 def test_set_model_params_unknown_raises():

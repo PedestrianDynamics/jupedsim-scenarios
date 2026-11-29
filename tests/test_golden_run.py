@@ -1,7 +1,9 @@
-"""Golden-run matrix: the library reproduces the app's trajectories.
+"""Golden-run matrix: the library reproduces its recorded trajectories.
 
-``tests/golden/expected.json`` is produced by the web app's backend
-(one entry per fixture directory under ``tests/golden/fixtures/``):
+``tests/golden/expected.json`` holds one entry per fixture directory under
+``tests/golden/fixtures/``. It was recorded with this library on JuPedSim
+2.0 (``scripts/golden_record.py --seed 42``); the web app's backend takes
+over as the source again once it runs on JuPedSim 2.0:
 
     {"<fixture name>": {"seed": 1, "dt": null, "hash": "...", "time_to_all_arrived": 16.7}}
 
@@ -46,7 +48,7 @@ def test_golden_run_matches_app(name, tmp_path):
     if expected is None:
         pytest.skip(f"no expected entry for {name}")
 
-    out = tmp_path / f"{name}.sqlite"
+    out = tmp_path / f"{name}.h5"
     summary = run_fixture(
         FIXTURES / name, seed=int(expected["seed"]), dt=expected.get("dt"), output_path=out
     )

@@ -53,9 +53,9 @@ def test_until_filled_skips_sliver():
     assert all(main.contains(shapely.Point(p)) for p in positions)
 
 
-def test_piece_too_thin_to_sample_is_skipped():
-    # Erodes to a non-empty strip, yet jupedsim cannot sample a first point
-    # in it. The large piece still fills.
+def test_piece_too_thin_to_sample_does_not_break_placement():
+    # Erodes to a strip a micrometre wide, where jupedsim may fail to sample
+    # a first point. The large piece still fills and every position is valid.
     area = shapely.union(box(0, 0, 10, 10), box(20, 0, 20.400001, 10))
     positions = _distribute_positions_until_filled(
         spawn_area=area,
@@ -63,8 +63,10 @@ def test_piece_too_thin_to_sample_is_skipped():
         distance_to_polygon=RADIUS,
         seed=1,
     )
-    assert positions
-    assert all(p[0] <= 10 for p in positions)
+    assert sum(p[0] <= 10 for p in positions) > 100
+    assert all(
+        area.boundary.distance(shapely.Point(p)) >= RADIUS - 1e-6 for p in positions
+    )
 
 
 @pytest.mark.parametrize("by_number", [True, False])

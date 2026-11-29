@@ -21,7 +21,10 @@ import shapely
 
 from jupedsim_scenarios import AgentParameterError
 from jupedsim_scenarios.agent_parameters import validate_agent_parameters
-from jupedsim_scenarios.simulation_init import initialize_simulation_from_json
+from jupedsim_scenarios.simulation_init import (
+    build_geometry,
+    initialize_simulation_from_json,
+)
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -207,7 +210,7 @@ def test_flow_area_invalid_fails_before_run(tmp_path):
 
     polygon = shapely.from_wkt(data["walkable_area_wkt"])
     simulation = jps.Simulation(
-        model=jps.CollisionFreeSpeedModelV2(), geometry=polygon
+        model=jps.CollisionFreeSpeedModel(), geometry=build_geometry(polygon)
     )
     with pytest.raises(AgentParameterError, match="jps-distributions_0"):
         initialize_simulation_from_json(

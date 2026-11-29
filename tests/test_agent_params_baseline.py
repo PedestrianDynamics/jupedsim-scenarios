@@ -1,14 +1,16 @@
 """Resolved agent parameters must match the 0.7.4 baseline.
 
-The fixture records what create_agent_parameters produced on 0.7.4 for
+The fixture records what create_agent_state produced on 0.7.4 for
 scenarios saved by the app (the frontend's default simulationParams) and
 for no global params at all. Regenerate with
 scripts/record_agent_params_baseline.py only for an intended change.
+One entry differs from 0.7.4: CollisionFreeSpeedModelV2 without settings
+resolves the neighbor repulsion to the table default (2.6), because the
+JuPedSim 1.4 default it used to inherit no longer exists.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -17,7 +19,7 @@ import pytest
 
 pytest.importorskip("jupedsim")
 
-from jupedsim_scenarios.simulation_init import create_agent_parameters
+from jupedsim_scenarios.simulation_init import create_agent_state
 
 FIXTURE = Path(__file__).parent / "fixtures" / "agent_params_baseline_0_7_4.json"
 AREA_PARAMS = {"radius": 0.25, "v0": 1.3}
@@ -85,9 +87,8 @@ _DROPPED = {"position", "journey_id", "stage_id"}
 def test_resolved_agent_params_match_0_7_4_baseline(case_id, model_type, global_params):
     expected = json.loads(FIXTURE.read_text())[case_id]
     namespace = SimpleNamespace(**global_params) if global_params else None
-    built = create_agent_parameters(model_type, (0.0, 0.0), dict(AREA_PARAMS), namespace)
-    actual = {k: v for k, v in dataclasses.asdict(built).items() if k not in _DROPPED}
-
-    assert actual.keys() == expected.keys()
+    built = create_agent_state(model_type, dict(AREA_PARAMS), namespace)
     for field, value in expected.items():
-        assert actual[field] == pytest.approx(value), field
+        if field in _DROPPED:
+            continue
+        assert getattr(built, field) == pytest.approx(value), field

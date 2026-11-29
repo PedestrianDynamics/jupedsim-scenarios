@@ -18,7 +18,10 @@ from jupedsim_scenarios.population import (
     attach_population_groups,
     validate_population,
 )
-from jupedsim_scenarios.simulation_init import initialize_simulation_from_json
+from jupedsim_scenarios.simulation_init import (
+    build_geometry,
+    initialize_simulation_from_json,
+)
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 KEY = "jps-distributions_0"
@@ -186,7 +189,7 @@ def test_initialize_raises_before_placement(tmp_path):
     config_path.write_text(json.dumps(data))
 
     polygon = shapely.from_wkt(data["walkable_area_wkt"])
-    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModel(), geometry=polygon)
+    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     with pytest.raises(PopulationMixError, match="total 90 %"):
         initialize_simulation_from_json(
             str(config_path),
