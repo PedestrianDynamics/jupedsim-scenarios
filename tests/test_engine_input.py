@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 from format_helpers import read_valid
@@ -11,7 +12,7 @@ from shapely import wkt as shapely_wkt
 from shapely.geometry import Polygon
 
 from jupedsim_scenarios import Scenario, run_scenario
-from jupedsim_scenarios.engine_input import to_engine_input
+from jupedsim_scenarios.engine_input import engine_ids, to_engine_input
 from jupedsim_scenarios.format_v3 import MODEL_TYPES, ScenarioFormatError
 from jupedsim_scenarios.population import resolve_groups, validate_population
 from jupedsim_scenarios.runner import _MODEL_BUILDERS
@@ -33,13 +34,19 @@ def corridor(**overrides):
     return data
 
 
+def translate(data):
+    """The engine dictionary, the WKT and the id map of a document."""
+    engine, wkt = to_engine_input(data)
+    return engine, wkt, engine_ids(data)
+
+
 def sim_params(engine):
     return engine["config"]["simulation_settings"]["simulationParams"]
 
 
 def test_density_rounds_ties_to_even():
-    engine, _ = to_engine_input(corridor(initial={"density": 0.025}))
-    assert engine["distributions"]["hall"]["parameters"]["number"] == 2
+    engine, _, ids = translate(corridor(initial={"density": 0.025}))
+    assert engine["distributions"][ids["start_areas", "hall"]]["parameters"]["number"] == 2
 
 
 def test_density_without_agents_is_rejected():
@@ -57,18 +64,19 @@ def test_unreferenced_waypoint_is_dropped():
 
 
 def test_referenced_waypoint_becomes_a_checkpoint_with_its_wait():
-    engine, _ = to_engine_input(read_valid("waiting_corridor"))
-    desk = engine["checkpoints"]["desk"]
+    engine, _, ids = translate(read_valid("waiting_corridor"))
+    desk = engine["checkpoints"][ids["waypoints", "desk"]]
     assert desk["waiting_time"] == 5.0
     assert desk["waiting_time_distribution"] == "constant"
-    assert engine["journeys_v2"] == [{"id": "r", "sequence": ["desk", "main"]}]
-    weights = engine["distributions"]["hall"]["journey_weights"]
-    assert weights == [{"journey_id": "r", "weight": 1.0}]
+    sequence = [ids["waypoints", "desk"], ids["exits", "main"]]
+    assert engine["journeys_v2"] == [{"id": ids["routes", "r"], "sequence": sequence}]
+    weights = engine["distributions"][ids["start_areas", "hall"]]["journey_weights"]
+    assert weights == [{"journey_id": ids["routes", "r"], "weight": 1.0}]
 
 
 def test_arrivals_become_a_schedule_and_initial_stays_separate():
-    engine, _ = to_engine_input(read_valid("two_windows"))
-    p = engine["distributions"]["source"]["parameters"]
+    engine, _, ids = translate(read_valid("two_windows"))
+    p = engine["distributions"][ids["start_areas", "source"]]["parameters"]
     assert [w["number"] for w in p["flow_schedule"]] == [5, 5]
     assert p.get("initial_number", 0) == 0
     assert p["use_flow_spawning"] is True
@@ -77,8 +85,9 @@ def test_arrivals_become_a_schedule_and_initial_stays_separate():
 def test_initial_with_arrivals_is_kept_as_initial_number():
     data = read_valid("two_windows")
     data["start_areas"]["source"]["initial"] = {"number": 3}
-    engine, _ = to_engine_input(data)
-    assert engine["distributions"]["source"]["parameters"]["initial_number"] == 3
+    engine, _, ids = translate(data)
+    params = engine["distributions"][ids["start_areas", "source"]]["parameters"]
+    assert params["initial_number"] == 3
 
 
 def test_several_regions_point_to_plan_b():
@@ -136,8 +145,8 @@ def test_every_engine_model_is_reachable():
 
 def test_zone_without_boundary_takes_the_region_boundary():
     data = corridor(zones={"slow": {"region": "floor", "speed_factor": 0.5}})
-    engine, _ = to_engine_input(data)
-    zone = engine["zones"]["slow"]
+    engine, _, ids = translate(data)
+    zone = engine["zones"][ids["zones", "slow"]]
     assert zone["speed_factor"] == 0.5
     assert Polygon(zone["coordinates"]).equals(Polygon(WHOLE_REGION))
 
@@ -155,10 +164,12 @@ def test_profiles_become_a_mix_the_engine_accepts():
         {"profile": "slow", "share": 0.6},
         {"profile": "fast", "share": 0.4},
     ]
-    engine, _ = to_engine_input(data)
+    engine, _, ids = translate(data)
     validate_population(engine)
-    mix = engine["distributions"]["hall"]["parameters"]["population_mix"]
-    assert mix == [{"profile": "slow", "share": 60}, {"profile": "fast", "share": 40}]
+    params = engine["distributions"][ids["start_areas", "hall"]]["parameters"]
+    mix = params["population_mix"]
+    slow, fast = ids["profiles", "slow"], ids["profiles", "fast"]
+    assert mix == [{"profile": slow, "share": 60}, {"profile": fast, "share": 40}]
     groups = resolve_groups(mix, engine["population_profiles"])
     assert [g["share"] for g in groups] == [60, 40]
     assert groups[1]["v0_std"] == 0.2
@@ -203,8 +214,8 @@ def test_touching_areas_are_merged_into_one_polygon():
         {"region": "floor", "boundary": [[18, 2], [19, 2], [19, 3], [18, 3]]},
         {"region": "floor", "boundary": [[19, 2], [20, 2], [20, 3], [19, 3]]},
     ]
-    engine, _ = to_engine_input(data)
-    merged = Polygon(engine["exits"]["main"]["coordinates"])
+    engine, _, ids = translate(data)
+    merged = Polygon(engine["exits"][ids["exits", "main"]]["coordinates"])
     assert merged.equals(Polygon([[18, 2], [20, 2], [20, 3], [18, 3]]))
 
 
@@ -215,11 +226,49 @@ def test_closed_route_is_rejected():
     assert excinfo.value.path == "routes.r"
 
 
-def test_a_zone_sharing_an_id_with_a_target_is_rejected():
-    data = corridor(zones={"main": {"region": "floor", "speed_factor": 0.5}})
-    with pytest.raises(ScenarioFormatError) as excinfo:
-        to_engine_input(data)
-    assert excinfo.value.path == "zones.main"
+def test_ids_are_numbered_per_section_in_document_order():
+    data = corridor(zones={"slow": {"region": "floor", "speed_factor": 0.5}})
+    ids = engine_ids(data)
+    assert ids == {
+        ("start_areas", "hall"): "jps-distributions_0",
+        ("exits", "main"): "jps-exits_0",
+        ("waypoints", "desk"): "jps-checkpoints_0",
+        ("zones", "slow"): "jps-zones_0",
+        ("routes", "r"): "jps-journeys_0",
+    }
+
+
+def test_unreferenced_waypoint_gets_no_id():
+    data = read_valid("waiting_corridor")
+    data["routes"] = {}
+    data["start_areas"]["hall"].pop("routes")
+    assert ("waypoints", "desk") not in engine_ids(data)
+
+
+def test_a_start_area_and_a_zone_may_share_an_id():
+    data = corridor(zones={"hall": {"region": "floor", "speed_factor": 0.5}})
+    engine, _, ids = translate(data)
+    assert ids["start_areas", "hall"] != ids["zones", "hall"]
+    assert ids["zones", "hall"] in engine["zones"]
+
+
+def test_v3_ids_do_not_leak_into_the_engine_input():
+    data = corridor(
+        zones={"slow": {"region": "floor", "speed_factor": 0.5}},
+        agent_profiles={
+            "adult": {"radius": {"distribution": "constant", "mean": 0.2},
+                      "desired_speed": {"distribution": "constant", "mean": 1.2}}
+        },
+    )
+    data["start_areas"]["hall"]["profiles"] = [{"profile": "adult", "share": 1}]
+    renamed = (
+        json.dumps(data)
+        .replace('"hall"', '"lobby_1"').replace('"main"', '"door"').replace('"desk"', '"counter"')
+        .replace('"slow"', '"crawl"').replace('"adult"', '"grown_up"').replace('"r"', '"path"')
+    )
+    other = json.loads(renamed)
+    assert other != data
+    assert to_engine_input(data) == to_engine_input(other)
 
 
 def test_input_document_is_left_untouched():
@@ -271,11 +320,6 @@ def test_waiting_corridor_runs_to_the_exit():
         result.cleanup()
 
 
-# The engine starts a route at the first stage after the start area only when
-# the start area's id begins with "jps-distributions_"
-# (simulation_init.build_agent_path_state, distribution_stages). Other ids
-# make agents skip the first waypoint of their route.
-@pytest.mark.xfail(strict=True, reason="engine skips the first waypoint for other ids")
 def test_agents_wait_at_the_desk():
     pytest.importorskip("jupedsim")
     result = run_scenario(build_scenario("waiting_corridor"), seed=1)

@@ -67,6 +67,16 @@ _MODEL_LEVEL_KEYS: dict[str, dict[str, str]] = {
 }
 
 _PROFILE_FIELDS = ("radius", "desired_speed")
+# Engine id prefix per section; the engine routes by these prefixes.
+_ID_PREFIXES = {
+    "start_areas": "jps-distributions_",
+    "exits": "jps-exits_",
+    "waypoints": "jps-checkpoints_",
+    "zones": "jps-zones_",
+    "routes": "jps-journeys_",
+    "profiles": "profile_",
+}
+Ids = dict[tuple[str, str], str]
 _PLAN_B = "need plan B"
 
 
@@ -77,6 +87,32 @@ def _fail(path: str, message: str) -> ScenarioFormatError:
 def _ring(boundary: list) -> list[list[float]]:
     ring = [list(point) for point in boundary]
     return ring if ring[0] == ring[-1] else ring + [ring[0]]
+
+
+# --- engine ids ------------------------------------------------------------
+
+
+def engine_ids(data: dict) -> Ids:
+    """Map ``(section, v3 id)`` to the engine id, numbered per section in document order.
+
+    Sections: ``start_areas``, ``exits``, ``waypoints`` (only those a route
+    names), ``zones``, ``routes`` and ``profiles``. Keying by section lets a
+    start area and a zone share a v3 id.
+    """
+    used = _waypoints_in_routes(data)
+    sections = {
+        "start_areas": list(data["start_areas"]),
+        "exits": list(data.get("exits", {})),
+        "waypoints": [name for name in data.get("waypoints", {}) if name in used],
+        "zones": list(data.get("zones", {})),
+        "routes": list(data.get("routes", {})),
+        "profiles": list(data.get("agent_profiles", {})),
+    }
+    return {
+        (section, name): f"{_ID_PREFIXES[section]}{n}"
+        for section, names in sections.items()
+        for n, name in enumerate(names)
+    }
 
 
 # --- geometry --------------------------------------------------------------
@@ -148,9 +184,9 @@ def _throughput(target: dict) -> dict[str, Any]:
     }
 
 
-def _translate_exits(data: dict) -> dict[str, dict]:
+def _translate_exits(data: dict, ids: Ids) -> dict[str, dict]:
     return {
-        name: {
+        ids["exits", name]: {
             "type": "polygon",
             "coordinates": _target_polygon(f"exits.{name}", target["areas"]),
             **_throughput(target),
@@ -166,10 +202,10 @@ def _waiting(wait: dict) -> dict[str, Any]:
     return out
 
 
-def _translate_waypoints(data: dict, used: set[str]) -> dict[str, dict]:
+def _translate_waypoints(data: dict, ids: Ids) -> dict[str, dict]:
     checkpoints = {}
     for name, target in data.get("waypoints", {}).items():
-        if name not in used:
+        if ("waypoints", name) not in ids:
             continue
         checkpoint = {
             "type": "polygon",
@@ -179,15 +215,15 @@ def _translate_waypoints(data: dict, used: set[str]) -> dict[str, dict]:
             checkpoint.update(_waiting(target["waiting_time"]))
         if "max_throughput" in target:
             checkpoint.update(_throughput(target))
-        checkpoints[name] = checkpoint
+        checkpoints[ids["waypoints", name]] = checkpoint
     return checkpoints
 
 
-def _translate_zones(data: dict, region: Polygon) -> dict[str, dict]:
+def _translate_zones(data: dict, region: Polygon, ids: Ids) -> dict[str, dict]:
     zones = {}
     for name, zone in data.get("zones", {}).items():
         boundary = zone.get("boundary") or list(region.exterior.coords)
-        zones[name] = {
+        zones[ids["zones", name]] = {
             "type": "polygon",
             "coordinates": _ring(boundary),
             "speed_factor": zone["speed_factor"],
@@ -205,11 +241,16 @@ def _check_routes_end_in_exits(data: dict) -> None:
             raise _fail(f"routes.{name}", f"a route that does not end in an exit {_PLAN_B}")
 
 
-def _translate_routes(data: dict) -> list[dict]:
+def _translate_routes(data: dict, ids: Ids) -> list[dict]:
     return [
-        {"id": name, "sequence": list(route["targets"])}
+        {"id": ids["routes", name], "sequence": [_target_id(ids, t) for t in route["targets"]]}
         for name, route in data.get("routes", {}).items()
     ]
+
+
+def _target_id(ids: Ids, name: str) -> str:
+    """Engine id of an exit or waypoint; the two share one v3 namespace."""
+    return ids["exits", name] if ("exits", name) in ids else ids["waypoints", name]
 
 
 def _waypoints_in_routes(data: dict) -> set[str]:
@@ -220,14 +261,15 @@ def _waypoints_in_routes(data: dict) -> set[str]:
 # --- profiles --------------------------------------------------------------
 
 
-def _translate_profiles(data: dict) -> dict[str, dict]:
-    profiles = copy.deepcopy(data.get("agent_profiles", {}))
-    for name, profile in profiles.items():
+def _translate_profiles(data: dict, ids: Ids) -> dict[str, dict]:
+    profiles = {}
+    for name, profile in data.get("agent_profiles", {}).items():
         for field in profile:
             if field not in _PROFILE_FIELDS:
                 raise _fail(
                     f"agent_profiles.{name}.{field}", f"per-profile model fields {_PLAN_B}"
                 )
+        profiles[ids["profiles", name]] = copy.deepcopy(profile)
     return profiles
 
 
@@ -242,13 +284,13 @@ def _percentages(shares: list[float]) -> list[int]:
     return floors
 
 
-def _translate_mix(path: str, profiles: list[dict]) -> list[dict]:
+def _translate_mix(path: str, profiles: list[dict], ids: Ids) -> list[dict]:
     shares = _percentages([item["share"] for item in profiles])
     for i, share in enumerate(shares):
         if share < 1:
             raise _fail(f"{path}.profiles[{i}].share", "must come to at least 1 %")
     return [
-        {"profile": item["profile"], "share": share}
+        {"profile": ids["profiles", item["profile"]], "share": share}
         for item, share in zip(profiles, shares, strict=True)
     ]
 
@@ -296,7 +338,7 @@ def _premovement_params(pre: dict) -> dict[str, Any]:
     }
 
 
-def _start_area_params(path: str, area: dict, region: Polygon) -> dict[str, Any]:
+def _start_area_params(path: str, area: dict, region: Polygon, ids: Ids) -> dict[str, Any]:
     initial = _initial_number(path, area, region) if "initial" in area else 0
     params: dict[str, Any] = {"number": initial, "distribution_mode": "by_number"}
     if "arrivals" in area:
@@ -304,42 +346,25 @@ def _start_area_params(path: str, area: dict, region: Polygon) -> dict[str, Any]
     if "premovement" in area:
         params.update(_premovement_params(area["premovement"]))
     if "profiles" in area:
-        params["population_mix"] = _translate_mix(path, area["profiles"])
+        params["population_mix"] = _translate_mix(path, area["profiles"], ids)
     return params
 
 
-def _translate_start_areas(data: dict, region: Polygon) -> dict[str, dict]:
+def _translate_start_areas(data: dict, region: Polygon, ids: Ids) -> dict[str, dict]:
     areas = {}
     for name, area in data["start_areas"].items():
         path = f"start_areas.{name}"
         entry: dict[str, Any] = {
             "type": "polygon",
             "coordinates": _ring(area["boundary"]),
-            "parameters": _start_area_params(path, area, region),
+            "parameters": _start_area_params(path, area, region, ids),
         }
         if "routes" in area:
             entry["journey_weights"] = [
-                {"journey_id": item["route"], "weight": item["weight"]} for item in area["routes"]
+                {"journey_id": ids["routes", item["route"]], "weight": item["weight"]} for item in area["routes"]
             ]
-        areas[name] = entry
+        areas[ids["start_areas", name]] = entry
     return areas
-
-
-# --- engine id rules -------------------------------------------------------
-
-
-def _check_engine_ids(data: dict) -> None:
-    """The engine keys targets, zones and start areas in shared maps."""
-    targets = set(data.get("exits", {})) | set(data.get("waypoints", {}))
-    for name in data.get("zones", {}):
-        if name in targets:
-            raise _fail(f"zones.{name}", f"id '{name}' is also a target; the engine needs distinct ids")
-    taken = targets | set(data.get("zones", {}))
-    for name in data["start_areas"]:
-        if name in taken:
-            raise _fail(
-                f"start_areas.{name}", f"id '{name}' is also used elsewhere; the engine needs distinct ids"
-            )
 
 
 # --- entry point -----------------------------------------------------------
@@ -350,15 +375,15 @@ def to_engine_input(data: dict) -> tuple[dict, str]:
     validate(data)
     _check_single_region(data)
     _check_routes_end_in_exits(data)
-    _check_engine_ids(data)
     region = _region_polygon(data)
+    ids = engine_ids(data)
     engine = {
         "config": _translate_simulation(data),
-        "exits": _translate_exits(data),
-        "checkpoints": _translate_waypoints(data, _waypoints_in_routes(data)),
-        "zones": _translate_zones(data, region),
-        "distributions": _translate_start_areas(data, region),
-        "journeys_v2": _translate_routes(data),
-        "population_profiles": _translate_profiles(data),
+        "exits": _translate_exits(data, ids),
+        "checkpoints": _translate_waypoints(data, ids),
+        "zones": _translate_zones(data, region, ids),
+        "distributions": _translate_start_areas(data, region, ids),
+        "journeys_v2": _translate_routes(data, ids),
+        "population_profiles": _translate_profiles(data, ids),
     }
     return engine, region.wkt
