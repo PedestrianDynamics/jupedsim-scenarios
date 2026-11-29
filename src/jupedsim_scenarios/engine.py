@@ -13,6 +13,9 @@ is removed at once, recorded as leaving through the exit. Walking on into
 the exit instead would make the spacing of removals depend on how far the
 crowd has pushed a queued agent out of the area.
 
+Speed zones and pre-movement set the agents' desired speed (see
+:mod:`jupedsim_scenarios.speed`).
+
 Agents get run-local ids 1, 2, 3, ... in creation order; JuPedSim's ids
 count per process and are kept only in :attr:`Engine.agent_ids`.
 """
@@ -35,6 +38,7 @@ from .engine_input import PROFILE_FIELDS, _complete_profile, _percentages, _tran
 from .format_v3 import ScenarioFormatError, validate
 from .geometry import area_of, build_geometry
 from .population import GROUPS_KEY, resolve_groups
+from .premovement import sample_premovement
 from .runner import _build_model
 from .simulation_init import (
     _distribute_positions_by_number,
@@ -42,6 +46,7 @@ from .simulation_init import (
     _sample_agent_values_with_profiles,
     create_agent_state,
 )
+from .speed import Speeds
 
 _NOT_YET = "not supported yet"
 
@@ -54,8 +59,6 @@ def _reject_start_area_features(data: dict) -> None:
     for name, area in data["start_areas"].items():
         if "arrivals" in area:
             raise _unsupported(f"start_areas.{name}", "arrivals are")
-        if "premovement" in area:
-            raise _unsupported(f"start_areas.{name}", "a pre-movement time is")
 
 
 def _reject_profile_fields(data: dict) -> None:
@@ -76,8 +79,6 @@ def _reject_open_ends(data: dict) -> None:
 
 def _reject_unsupported(data: dict) -> None:
     """Raise for features the engine does not run yet, naming the element."""
-    for name in data.get("zones", {}):
-        raise _unsupported(f"zones.{name}", "a speed zone is")
     _reject_start_area_features(data)
     _reject_profile_fields(data)
     _reject_open_ends(data)
@@ -169,6 +170,7 @@ class Engine:
         # Agents a gate let through: JuPedSim id to the exit they leave by.
         self._leaving: dict[int, str] = {}
         self._add_targets()
+        self._speeds = Speeds(data, self._built, self.simulation)
         self._agents: dict[int, _Agent] = {}
         self.agent_ids: dict[int, int] = {}
         self.exits_taken: dict[int, str | None] = {}
@@ -239,9 +241,10 @@ class Engine:
         positions = self._positions(area_id, area, params, number)
         sample_rng = np.random.RandomState(_stream_seed(self.seed, area_id, "profiles"))
         radii, speeds, _ = _sample_agent_values_with_profiles(params, number, sample_rng)
+        moves_at = self._premovement(area_id, area, number)
         route_rng = random.Random(_stream_seed(self.seed, area_id, "routes"))
         region = self._built.regions[area["region"]]
-        for (x, y), radius, speed in zip(positions, radii, speeds, strict=True):
+        for (x, y), radius, speed, moves in zip(positions, radii, speeds, moves_at, strict=True):
             location = region.at(float(x), float(y))
             state = create_agent_state(
                 self._model_type,
@@ -249,7 +252,19 @@ class Engine:
                 self._model_params,
             )
             targets = self._choose_targets(area, location, route_rng)
-            self._add_agent(f"start_areas.{area_id}", location, targets, state, float(radius))
+            agent_id = self._add_agent(
+                f"start_areas.{area_id}", location, targets, state, float(radius)
+            )
+            self._speeds.add(agent_id, float(speed), moves)
+
+    def _premovement(self, area_id: str, area: dict, number: int) -> list[float | None]:
+        """When each agent of the area may start to move; ``None`` without pre-movement."""
+        spec = area.get("premovement")
+        if spec is None:
+            return [None] * number
+        seed = self.seed if spec.get("seed") is None else int(spec["seed"])
+        stream = _stream_seed(seed, area_id, "premovement:initial")
+        return list(sample_premovement(spec["distribution"], spec["a"], spec["b"], number, stream))
 
     def _choose_targets(self, area: dict, location, rng: random.Random) -> list[str]:
         """The agent's route by weight, or the exit with the lowest travel time."""
@@ -262,6 +277,7 @@ class Engine:
         return [min(exits, key=lambda name: travel(self._targets[name], location))]
 
     def _add_agent(self, path: str, location, targets: list[str], state, radius: float) -> int:
+        """Add the agent; returns its JuPedSim id."""
         try:
             agent = self.simulation.add_agent(location, route=self._routes[targets[0]], state=state)
         except jps.SimulationError as error:
@@ -269,13 +285,14 @@ class Engine:
         local_id = len(self.agent_ids) + 1
         self.agent_ids[agent.id] = local_id
         self._agents[agent.id] = _Agent(local_id, targets, radius)
-        return local_id
+        return agent.id
 
     # -- stepping -----------------------------------------------------------
 
     def _handle_events(self) -> None:
-        """Count removals, act on arrivals and let held agents go on."""
+        """Count removals, act on arrivals, let held agents go on and set speeds."""
         for removal in self.simulation.removed_agents():
+            self._speeds.remove(removal.agent_id)
             agent = self._agents.pop(removal.agent_id)
             gated = self._leaving.pop(removal.agent_id, None)
             self.exits_taken[agent.local_id] = removal.exit.name if removal.exit else gated
@@ -284,6 +301,7 @@ class Engine:
             self._arrive(record)
         for agent_id in self._holds.released(self.time):
             self._release(agent_id)
+        self._speeds.update(self.time)
 
     def _arrive(self, record) -> None:
         agent = self._agents.get(record.agent_id)

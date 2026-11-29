@@ -183,24 +183,14 @@ def test_exit_area_on_each_floor_takes_agents_of_that_floor():
     assert all(exit_area.contains(Point(x, y)) for x, y in zip(last["x"], last["y"], strict=True))
 
 
-def _add_zone(data):
-    data["zones"] = {"slow": {"region": "floor", "speed_factor": 0.5}}
-
-
 def _add_arrivals(data):
     data["start_areas"]["crowd"]["arrivals"] = [{"start": 0.0, "end": 10.0, "number": 5}]
-
-
-def _add_premovement(data):
-    data["start_areas"]["crowd"]["premovement"] = {"distribution": "uniform", "a": 1.0, "b": 2.0}
 
 
 @pytest.mark.parametrize(
     ("element", "feature", "change"),
     [
-        ("zones.slow", "a speed zone", _add_zone),
         ("start_areas.crowd", "arrivals", _add_arrivals),
-        ("start_areas.crowd", "a pre-movement time", _add_premovement),
     ],
 )
 def test_each_unsupported_feature_names_itself_and_the_element(element, feature, change):
