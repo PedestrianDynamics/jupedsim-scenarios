@@ -84,10 +84,18 @@ def _run_trial(
                 "all_evacuated": False,
                 "frame_rate": 0.0,
                 "seed": seed if seed is not None else scenario.seed,
-                "walkable_polygon": scenario.walkable_polygon,
+                "walkable_polygon": _walkable_or_none(scenario),
             },
             trajectory_file=None,
         )
+
+
+def _walkable_or_none(scenario: Scenario):
+    """The walkable polygon, or ``None`` for a scenario with several regions."""
+    try:
+        return scenario.walkable_polygon
+    except ValueError:
+        return None
 
 
 # A per-axis mutator: receives the trial's Scenario copy and the axis value,

@@ -136,7 +136,7 @@ base = load_scenario(str(ASSET))
 sweep_n = run_sweep(
     base,
     axes={"num_agents": [30, 40, 50]},
-    apply={"num_agents": lambda s, n: s.set_agent_count("jps-distributions_0", n)},
+    apply={"num_agents": lambda s, n: s.set_initial_count("jps-distributions_0", n)},
     seeds=range(100, 100 + SEEDS_PER_COND),
     workers=WORKERS,
 )
@@ -267,17 +267,15 @@ def bottleneck_factory(params):
     w = params["width"]
     y_lo, y_hi = 3.0 - w / 2, 3.0 + w / 2
     # Start from an independent copy of the base scenario, then mutate
-    # in place. Rewriting the inner ring of the walkable polygon moves
-    # the bottleneck opening (the gap at x in [15, 15.2]) to the
-    # requested width; reassigning .walkable_area_wkt re-parses the
-    # shapely cache automatically.
+    # in place. Rewriting the hole of the floor region moves the
+    # bottleneck opening (the gap at x in [15, 15.2]) to the requested
+    # width.
     s = BASE_2D.copy()
-    s.walkable_area_wkt = (
-        "POLYGON((20 7, 20 -1, -1 -1, -1 7, 20 7), "
-        f"(15.2 {y_hi}, 15.2 6.199999999999999, -0.2 6.199999999999999, "
-        f"-0.2 -0.2, 15.2 -0.2, 15.2 {y_lo}, 15 {y_lo}, "
-        f"15 2.0000000000000002e-16, 0 0, 0 6, 15 6, 15 {y_hi}, 15.2 {y_hi}))"
-    )
+    s.raw["geometry"]["regions"][0]["holes"] = [[
+        [15.2, y_hi], [15.2, 6.199999999999999], [-0.2, 6.199999999999999],
+        [-0.2, -0.2], [15.2, -0.2], [15.2, y_lo], [15, y_lo],
+        [15, 2.0000000000000002e-16], [0, 0], [0, 6], [15, 6], [15, y_hi],
+    ]]
     s.model_type = params["model"]
     # Narrow widths can clog hard (especially CFM at b = 0.8 m, which
     # still hits the cap — see plot). 900 s gives the better-behaved

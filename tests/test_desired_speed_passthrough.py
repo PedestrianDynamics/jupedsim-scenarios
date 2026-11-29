@@ -17,6 +17,8 @@ import pytest
 
 pytest.importorskip("jupedsim")
 
+from format_helpers import bare_document
+
 from jupedsim_scenarios import Scenario, run_scenario
 from jupedsim_scenarios.simulation_init import (
     _process_distributions,
@@ -100,18 +102,12 @@ def test_reduced_view_samples_gaussian_spread():
     assert float(v0s.std()) == pytest.approx(0.3, abs=0.1)
 
 
-def test_add_distribution_mean_reaches_agents_end_to_end():
-    # Speed set ONLY via add_distribution (no set_agent_params mirror):
-    # a slow crowd must take measurably longer than a fast one.
+def test_add_start_area_mean_reaches_agents_end_to_end():
+    # Speed set ONLY via add_start_area: a slow crowd must take measurably
+    # longer than a fast one.
     def evac(desired_speed):
-        s = Scenario(
-            raw={},
-            walkable_area_wkt="POLYGON((0 0, 20 0, 20 5, 0 5, 0 0))",
-            model_type="CollisionFreeSpeedModel",
-            seed=7,
-            sim_params={"max_simulation_time": 120},
-        )
-        s.add_distribution(
+        s = Scenario(raw=bare_document(20, 5, seed=7, max_time=120))
+        s.add_start_area(
             [(0.5, 0.5), (4, 0.5), (4, 4.5), (0.5, 4.5)],
             number=8,
             desired_speed=desired_speed,

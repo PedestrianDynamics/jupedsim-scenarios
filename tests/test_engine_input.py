@@ -6,12 +6,12 @@ import copy
 import json
 
 import pytest
-from format_helpers import read_valid, scenario_from
+from format_helpers import read_valid
 from shapely import contains_xy
 from shapely import wkt as shapely_wkt
 from shapely.geometry import Polygon
 
-from jupedsim_scenarios import run_scenario
+from jupedsim_scenarios import Scenario, run_scenario
 from jupedsim_scenarios.engine_input import engine_ids, to_engine_input
 from jupedsim_scenarios.format_v3 import MODEL_TYPES, ScenarioFormatError
 from jupedsim_scenarios.population import resolve_groups, validate_population
@@ -103,7 +103,7 @@ def test_initial_and_arrivals_both_reach_the_run():
     pytest.importorskip("jupedsim")
     data = read_valid("two_windows")
     data["start_areas"]["source"]["initial"] = {"number": 3}
-    result = run_scenario(scenario_from(data), seed=1)
+    result = run_scenario(Scenario(raw=data), seed=1)
     try:
         assert result.total_agents == 13
         assert result.trajectory_dataframe()["id"].nunique() == 13
@@ -191,7 +191,7 @@ def test_profile_gap_is_filled_from_agent_defaults():
 
 def test_profile_with_a_gap_runs_to_success():
     pytest.importorskip("jupedsim")
-    result = run_scenario(scenario_from(radius_only_corridor(desired_speed=1.1)), seed=1)
+    result = run_scenario(Scenario(raw=radius_only_corridor(desired_speed=1.1)), seed=1)
     try:
         assert result.success
         assert result.total_agents == 10
@@ -220,7 +220,7 @@ def test_agent_defaults_reach_the_agents_of_a_start_area_without_profiles():
     from jupedsim_scenarios import ScenarioRunner
     from jupedsim_scenarios.direct_steering_runtime import get_agent_desired_speed
 
-    with ScenarioRunner(scenario_from(defaults_only_corridor()), seed=1) as runner:
+    with ScenarioRunner(Scenario(raw=defaults_only_corridor()), seed=1) as runner:
         speeds = {get_agent_desired_speed(agent) for agent in runner.agents()}
         radii = set(runner._agent_radii.values())
     assert speeds == {0.9}
@@ -444,7 +444,7 @@ def test_walkable_area_is_the_region_with_its_holes():
 
 
 def build_scenario(name):
-    return scenario_from(read_valid(name))
+    return Scenario(raw=read_valid(name))
 
 
 def waiting_seconds_at_desk(result):

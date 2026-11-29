@@ -10,6 +10,7 @@ import jupedsim as jps
 import numpy as np
 import pytest
 import shapely
+from format_helpers import corridor_engine_input
 
 from jupedsim_scenarios.population import GROUPS_KEY, allocate_counts
 from jupedsim_scenarios.simulation_init import (
@@ -124,7 +125,7 @@ def test_max_radius_uses_effective_mean():
 
 
 def test_fill_area_allocates_on_placed_count(tmp_path):
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
+    data, walkable_wkt = corridor_engine_input()
 
     def profile(radius):
         return {
@@ -142,7 +143,7 @@ def test_fill_area_allocates_on_placed_count(tmp_path):
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps(data))
 
-    polygon = shapely.from_wkt(data["walkable_area_wkt"])
+    polygon = shapely.from_wkt(walkable_wkt)
     simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     _, positions, agent_radii, _ = initialize_simulation_from_json(
         str(config_path), simulation, SimpleNamespace(polygon=polygon)
@@ -165,7 +166,7 @@ def test_sampling_statistics_match_profile():
 
 
 def _large_radius_mix_config(tmp_path, number):
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
+    data, walkable_wkt = corridor_engine_input()
 
     def profile(radius):
         return {
@@ -186,7 +187,7 @@ def _large_radius_mix_config(tmp_path, number):
 
 
 def _real_run_outcome(data, path):
-    polygon = shapely.from_wkt(data["walkable_area_wkt"])
+    polygon = shapely.from_wkt(corridor_engine_input()[1])
     simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     try:
         initialize_simulation_from_json(str(path), simulation, SimpleNamespace(polygon=polygon))
@@ -196,7 +197,7 @@ def _real_run_outcome(data, path):
 
 
 def _dry_run_outcome(data, number):
-    polygon = shapely.from_wkt(data["walkable_area_wkt"])
+    polygon = shapely.from_wkt(corridor_engine_input()[1])
     try:
         dry_run_static_placement(data, polygon, KEY, number, 42)
     except ValueError:

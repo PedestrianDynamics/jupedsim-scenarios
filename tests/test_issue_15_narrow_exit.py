@@ -13,7 +13,6 @@ agent reached the exit".
 
 from __future__ import annotations
 
-import json
 import pathlib
 
 import pytest
@@ -24,18 +23,9 @@ FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 @pytest.fixture
 def narrow_exit_scenario():
     pytest.importorskip("jupedsim")
-    from jupedsim_scenarios import Scenario
+    from jupedsim_scenarios import load_scenario
 
-    data = json.loads((FIXTURES / "issue_15_narrow_exit.json").read_text())
-    sim_params = data["config"]["simulation_settings"]["simulationParams"]
-    return Scenario(
-        raw=data,
-        walkable_area_wkt=data["walkable_area_wkt"],
-        model_type=sim_params["model_type"],
-        seed=data["seed"],
-        sim_params=dict(sim_params),
-        source_path=str(FIXTURES / "issue_15_narrow_exit.json"),
-    )
+    return load_scenario(FIXTURES / "issue_15_narrow_exit.json")
 
 
 def test_narrow_exit_agent_despawns(narrow_exit_scenario):

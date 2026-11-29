@@ -13,6 +13,7 @@ import pathlib
 from dataclasses import dataclass
 
 import pytest
+from format_helpers import bare_document
 
 from jupedsim_scenarios.runner import Scenario
 from jupedsim_scenarios.sweep import _normalize_factory_return, run_sweep_from_factory
@@ -22,14 +23,7 @@ from jupedsim_scenarios.sweep import _normalize_factory_return, run_sweep_from_f
 
 def _stub_scenario() -> Scenario:
     """Build a minimal Scenario without touching jupedsim."""
-    return Scenario(
-        raw={},
-        walkable_area_wkt="POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))",
-        model_type="CollisionFreeSpeedModel",
-        seed=0,
-        sim_params={},
-        source_path="stub",
-    )
+    return Scenario(raw=bare_document(1, 1, seed=0), source_path="stub")
 
 
 def test_normalize_factory_return_accepts_bare_scenario():
@@ -87,8 +81,8 @@ def test_run_sweep_from_factory_dataframe_and_extras(corridor_scenario, tmp_path
 
     def factory(params):
         scenario = corridor_scenario.copy()
-        dist_id = next(iter(scenario.distributions))
-        scenario.set_agent_count(dist_id, params["n_agents"])
+        dist_id = next(iter(scenario.start_areas))
+        scenario.set_initial_count(dist_id, params["n_agents"])
         return scenario, _Label(text=f"trial-{params['n_agents']}")
 
     sweep = run_sweep_from_factory(

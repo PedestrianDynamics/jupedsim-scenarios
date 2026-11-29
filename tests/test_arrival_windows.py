@@ -5,10 +5,11 @@ from __future__ import annotations
 import math
 
 import pytest
-from format_helpers import read_valid, scenario_from
+from format_helpers import read_valid, run_engine
 
-from jupedsim_scenarios import ScenarioRunner, run_scenario
+from jupedsim_scenarios import Scenario, ScenarioRunner, run_scenario
 from jupedsim_scenarios.direct_steering_runtime import extract_agent_xy, get_agent_desired_speed
+from jupedsim_scenarios.engine_input import to_engine_input
 from jupedsim_scenarios.simulation_init import arrival_times
 
 # Holds one agent of radius 0.2 m: the centre needs 0.2 m wall clearance.
@@ -65,7 +66,7 @@ def test_one_window_keeps_the_single_frequency_spacing():
 
 def test_no_arrival_between_two_windows():
     pytest.importorskip("jupedsim")
-    created, total = run_and_record(scenario_from(read_valid("two_windows")), until=72)
+    created, total = run_and_record(Scenario(raw=read_valid("two_windows")), until=72)
     assert created == [0, 1, 2, 3, 4, 65, 66, 67, 68, 69]
     assert total == 10
 
@@ -75,7 +76,7 @@ def test_windows_hold_on_a_route_too():
     data = read_valid("two_windows")
     data["routes"] = {"r": {"targets": ["main"]}}
     data["start_areas"]["source"]["routes"] = [{"route": "r", "weight": 1}]
-    created, _ = run_and_record(scenario_from(data), until=72)
+    created, _ = run_and_record(Scenario(raw=data), until=72)
     assert created == [0, 1, 2, 3, 4, 65, 66, 67, 68, 69]
 
 
@@ -83,7 +84,7 @@ def test_blocked_arrival_waits_and_never_comes_early():
     pytest.importorskip("jupedsim")
     arrivals = [{"start": 0, "end": 6, "number": 6}]
     due = arrival_times([{"flow_start_time": 0, "flow_end_time": 6, "number": 6}])
-    created, total = run_and_record(scenario_from(slow_one_agent_area(arrivals)), until=60)
+    created, total = run_and_record(Scenario(raw=slow_one_agent_area(arrivals)), until=60)
     assert len(created) == total > 1
     assert all(c >= d for c, d in zip(created, due, strict=False))
     assert all(a < b for a, b in zip(created, created[1:], strict=False))
@@ -94,7 +95,7 @@ def test_arrivals_still_waiting_at_max_time_are_not_counted():
     pytest.importorskip("jupedsim")
     data = slow_one_agent_area([{"start": 0, "end": 6, "number": 6}])
     data["simulation"]["max_time"] = 10.0
-    result = run_scenario(scenario_from(data), seed=1)
+    result = run_scenario(Scenario(raw=data), seed=1)
     try:
         assert result.total_agents < 6
         assert result.total_agents == result.trajectory_dataframe()["id"].nunique()
@@ -106,7 +107,7 @@ def test_strict_window_fails_when_blocked_at_its_due_time():
     pytest.importorskip("jupedsim")
     arrivals = [{"start": 0, "end": 4, "number": 4, "strict": True}]
     with pytest.raises(RuntimeError, match=STRICT_ERROR):
-        run_scenario(scenario_from(slow_one_agent_area(arrivals)), seed=1)
+        run_scenario(Scenario(raw=slow_one_agent_area(arrivals)), seed=1)
 
 
 def test_strict_window_does_not_make_the_next_window_strict():
@@ -115,7 +116,7 @@ def test_strict_window_does_not_make_the_next_window_strict():
         {"start": 0, "end": 1, "number": 1, "strict": True},
         {"start": 1, "end": 5, "number": 4},
     ]
-    created, _ = run_and_record(scenario_from(slow_one_agent_area(arrivals)), until=30)
+    created, _ = run_and_record(Scenario(raw=slow_one_agent_area(arrivals)), until=30)
     assert created[0] == 0
     assert any(c > d + 0.5 for c, d in zip(created[1:], [1, 2, 3, 4], strict=False))
 
@@ -129,7 +130,7 @@ def test_strict_arrival_behind_a_backlog_fails():
         {"start": 5, "end": 6, "number": 1, "strict": True},
     ]
     with pytest.raises(RuntimeError, match=rf"at time 5\.00s: a {STRICT_ERROR}"):
-        run_scenario(scenario_from(slow_one_agent_area(arrivals)), seed=1)
+        run_scenario(Scenario(raw=slow_one_agent_area(arrivals)), seed=1)
 
 
 def area_with_initial_and_arrivals(with_route: bool) -> dict:
@@ -153,7 +154,7 @@ def area_with_initial_and_arrivals(with_route: bool) -> dict:
 def desired_speeds(data: dict, until: float) -> list[float]:
     """Each agent's desired speed when first seen, in creation order."""
     speeds: dict[int, float] = {}
-    with ScenarioRunner(scenario_from(data), seed=1) as runner:
+    with ScenarioRunner(Scenario(raw=data), seed=1) as runner:
         while runner.elapsed_time < until:
             runner.step()
             for agent in runner.agents():
@@ -178,11 +179,12 @@ def test_area_level_strict_spawning_makes_every_window_strict():
         {"start": 0, "end": 1, "number": 1},
         {"start": 1, "end": 5, "number": 4},
     ]
-    scenario = scenario_from(slow_one_agent_area(arrivals))
-    for dist in scenario.raw["distributions"].values():
+    # The area-level flag exists only in the engine input; v3 marks windows.
+    engine, wkt = to_engine_input(slow_one_agent_area(arrivals))
+    for dist in engine["distributions"].values():
         dist["parameters"]["strict_spawning"] = True
     with pytest.raises(RuntimeError, match=STRICT_ERROR):
-        run_scenario(scenario, seed=1)
+        run_engine(engine, wkt, seed=1)
 
 
 def test_initial_and_arrivals_add_up():
@@ -194,7 +196,7 @@ def test_initial_and_arrivals_add_up():
         {"start": 5, "end": 7, "number": 2},
         {"start": 20, "end": 22, "number": 2},
     ]
-    created, total = run_and_record(scenario_from(data), until=25)
+    created, total = run_and_record(Scenario(raw=data), until=25)
     assert total == 7
     assert created == [0, 0, 0, 5, 6, 20, 21]
 
@@ -205,7 +207,7 @@ def test_non_strict_window_below_one_step_spacing_waits_one_per_step():
     data["start_areas"]["source"]["boundary"] = [[1, 0.5], [9, 0.5], [9, 4.5], [1, 4.5]]
     data["start_areas"]["source"]["arrivals"] = [{"start": 0, "end": 0.1, "number": 30}]
     due = arrival_times([{"flow_start_time": 0, "flow_end_time": 0.1, "number": 30}])
-    created, total = run_and_record(scenario_from(data), until=1)
+    created, total = run_and_record(Scenario(raw=data), until=1)
     assert total == 30
     assert created == [round(k * 0.01, 6) for k in range(30)]
     assert all(c >= d - 1e-9 for c, d in zip(created, due, strict=True))
@@ -218,7 +220,7 @@ def test_strict_window_below_one_step_spacing_is_rejected():
         {"start": 0, "end": 0.1, "number": 30, "strict": True}
     ]
     with pytest.raises(ValueError, match=r"apart, below the time step dt=0\.01s"):
-        run_scenario(scenario_from(data), seed=1)
+        run_scenario(Scenario(raw=data), seed=1)
 
 
 def first_moves(data: dict, until: float) -> tuple[list[tuple[float, float]], list[float]]:
@@ -226,7 +228,7 @@ def first_moves(data: dict, until: float) -> tuple[list[tuple[float, float]], li
     from where it began), and its pre-movement time counted from creation."""
     start: dict[int, tuple[float, float, float]] = {}
     moved: dict[int, float] = {}
-    with ScenarioRunner(scenario_from(data), seed=1) as runner:
+    with ScenarioRunner(Scenario(raw=data), seed=1) as runner:
         while runner.elapsed_time < until:
             before = runner.elapsed_time
             runner.step()

@@ -1,0 +1,209 @@
+{
+  "format_version": 3,
+  "geometry": {
+    "regions": [
+      {
+        "id": "floor",
+        "height": 0.0,
+        "boundary": [
+          [
+            -13.0,
+            12.0
+          ],
+          [
+            22.014282800023196,
+            12.0
+          ],
+          [
+            22.014282800023196,
+            -9.000004857103642
+          ],
+          [
+            -13.014276837589888,
+            -9.000004857103646
+          ]
+        ],
+        "holes": []
+      }
+    ]
+  },
+  "simulation": {
+    "seed": 420,
+    "dt": 0.05,
+    "max_time": 300
+  },
+  "model": {
+    "type": "WarpDriverModel"
+  },
+  "agent_profiles": {
+    "profile_0": {
+      "radius": {
+        "distribution": "constant",
+        "mean": 0.2
+      },
+      "desired_speed": {
+        "distribution": "constant",
+        "mean": 1.3
+      }
+    }
+  },
+  "exits": {
+    "jps-exits_0": {
+      "areas": [
+        {
+          "region": "floor",
+          "boundary": [
+            [
+              -11.700000000000001,
+              10.15
+            ],
+            [
+              -8.725,
+              10.15
+            ],
+            [
+              -8.725,
+              8.1
+            ],
+            [
+              -11.700000000000001,
+              8.1
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "start_areas": {
+    "jps-distributions_0": {
+      "region": "floor",
+      "boundary": [
+        [
+          15.8,
+          -0.5
+        ],
+        [
+          19.375,
+          -0.5
+        ],
+        [
+          19.375,
+          -6.45
+        ],
+        [
+          15.8,
+          -6.45
+        ]
+      ],
+      "profiles": [
+        {
+          "profile": "profile_0",
+          "share": 1
+        }
+      ],
+      "initial": {
+        "number": 10
+      }
+    },
+    "jps-distributions_1": {
+      "region": "floor",
+      "boundary": [
+        [
+          14.025,
+          9.975000000000001
+        ],
+        [
+          19.5,
+          9.975000000000001
+        ],
+        [
+          19.5,
+          6.825
+        ],
+        [
+          14.025,
+          6.825
+        ]
+      ],
+      "profiles": [
+        {
+          "profile": "profile_0",
+          "share": 1
+        }
+      ],
+      "initial": {
+        "number": 10
+      }
+    },
+    "jps-distributions_2": {
+      "region": "floor",
+      "boundary": [
+        [
+          -3.875,
+          -5.2
+        ],
+        [
+          2.85,
+          -5.2
+        ],
+        [
+          2.85,
+          -6.075
+        ],
+        [
+          -3.875,
+          -6.075
+        ]
+      ],
+      "profiles": [
+        {
+          "profile": "profile_0",
+          "share": 1
+        }
+      ],
+      "initial": {
+        "number": 10
+      }
+    },
+    "jps-distributions_3": {
+      "region": "floor",
+      "boundary": [
+        [
+          3.375,
+          3.3000000000000003
+        ],
+        [
+          7.9750000000000005,
+          3.3000000000000003
+        ],
+        [
+          7.9750000000000005,
+          -0.775
+        ],
+        [
+          3.375,
+          -0.775
+        ]
+      ],
+      "profiles": [
+        {
+          "profile": "profile_0",
+          "share": 1
+        }
+      ],
+      "initial": {
+        "number": 10
+      }
+    }
+  },
+  "editor": {
+    "ui_state": {
+      "useShortestPaths": false,
+      "boundaries": [
+        {
+          "mode": "manual"
+        }
+      ]
+    }
+  }
+}

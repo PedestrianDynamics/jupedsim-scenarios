@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import copy
 import pathlib
 
 import numpy as np
@@ -130,33 +129,21 @@ def test_blocked_spawn_keeps_arrival(monkeypatch):
     assert rng.random_sample() == expected.random_sample()
 
 
-def _mix_profile(v0):
-    return {
-        "desired_speed": {"mean": v0, "std": None, "distribution": "constant"},
-        "radius": {"mean": 0.2, "std": None, "distribution": "constant"},
-    }
-
-
 def test_flow_mix_reaches_runner_end_to_end():
     scenario = load_scenario(str(FIXTURES / "corridor_simple.json"))
     scenario.max_simulation_time = 60
-    dist = scenario.raw["distributions"]["jps-distributions_0"]
-    dist["parameters"] = {
-        **copy.deepcopy(dist["parameters"]),
-        "number": 40,
-        "v0": 1.3,
-        "use_flow_spawning": True,
-        "flow_start_time": 0,
-        "flow_end_time": 20,
-        "population_mix": [
-            {"profile": "slow", "share": 70},
-            {"profile": "fast", "share": 30},
-        ],
-    }
-    scenario.raw["population_profiles"] = {
-        "slow": _mix_profile(0.8),
-        "fast": _mix_profile(1.6),
-    }
+    area = scenario.start_areas["jps-distributions_0"]
+    del area["initial"]
+    area["arrivals"] = [{"start": 0, "end": 20, "number": 40}]
+    area["profiles"] = [{"profile": "slow", "share": 70}, {"profile": "fast", "share": 30}]
+
+    def profile(speed):
+        return {
+            "radius": {"distribution": "constant", "mean": 0.2},
+            "desired_speed": {"distribution": "constant", "mean": speed},
+        }
+
+    scenario.raw["agent_profiles"] = {"slow": profile(0.8), "fast": profile(1.6)}
     speeds = set()
     with ScenarioRunner(scenario, seed=5) as runner:
         total = 0

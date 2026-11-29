@@ -9,22 +9,28 @@ import pytest
 
 pytest.importorskip("jupedsim")
 
-from jupedsim_scenarios import ScenarioRunner, load_scenario
+from format_helpers import engine_runner
+
+from jupedsim_scenarios import load_scenario
+from jupedsim_scenarios.agent_parameters import OVERRIDES_KEY
+from jupedsim_scenarios.engine_input import to_engine_input
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 V2 = "CollisionFreeSpeedModelV2"
 OVERRIDES = {"strength_neighbor_repulsion": 3.7, "time_gap": 0.45}
 
 
-def _scenario(journeys=True, variants=True):
+def _runner(journeys=True, variants=True):
+    """Per-area overrides exist only in the engine input (v3: plan B)."""
     scenario = load_scenario(str(FIXTURES / "corridor_simple.json"))
-    if not journeys:
-        scenario.raw["journeys_v2"] = []
-        for dist in scenario.raw["distributions"].values():
-            dist.pop("journey_weights", None)
-    scenario.model_type = V2
     scenario.max_simulation_time = 10
-    dists = scenario.raw["distributions"]
+    engine, wkt = to_engine_input(scenario.raw)
+    engine["config"]["simulation_settings"]["simulationParams"]["model_type"] = V2
+    if not journeys:
+        engine["journeys_v2"] = []
+        for dist in engine["distributions"].values():
+            dist.pop("journey_weights", None)
+    dists = engine["distributions"]
     placed = dists["jps-distributions_0"]
     placed["coordinates"] = [[0, 0], [4, 0], [4, 2.5], [0, 2.5], [0, 0]]
     placed["parameters"]["number"] = 3
@@ -38,16 +44,16 @@ def _scenario(journeys=True, variants=True):
         # The placed area has no journey variants (nearest exit) while the
         # flow area keeps its journey, so the journeys_v2 path still runs.
         placed.pop("journey_weights", None)
-    scenario.set_agent_params(0, agent_parameter_overrides={V2: OVERRIDES})
-    scenario.set_agent_params(1, agent_parameter_overrides={V2: OVERRIDES})
-    return scenario
+    for dist in dists.values():
+        dist["parameters"][OVERRIDES_KEY] = {V2: OVERRIDES}
+    return engine_runner(engine, wkt, seed=42)
 
 
 @pytest.mark.parametrize(
     ("journeys", "variants"), [(True, True), (True, False), (False, True)]
 )
 def test_placement_and_flow_resolve_identically(journeys, variants):
-    with ScenarioRunner(_scenario(journeys, variants), seed=42) as runner:
+    with _runner(journeys, variants) as runner:
         placed = {a.id for a in runner.simulation.agents()}
         runner.run_until(4.0)
         spawned = {a.id for a in runner.simulation.agents()} - placed

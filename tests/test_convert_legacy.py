@@ -18,14 +18,9 @@ from jupedsim_scenarios.format_v3 import ScenarioFormatError, validate
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "tests" / "golden"
-OLD_DIRS = (
-    "examples/assets",
-    "examples/cookbook/scenario_files",
-    "tests/fixtures",
-    "tests/golden/fixtures",
-)
-# Files in those directories that are not scenarios.
-NOT_SCENARIOS = {"tests/fixtures/agent_params_baseline_0_7_4.json"}
+# Old scenarios kept in their old form: the golden fixtures, the waiting
+# corridor and a zip export.
+LEGACY = ROOT / "tests" / "legacy_inputs"
 
 
 def _load_script():
@@ -40,30 +35,17 @@ script = _load_script()
 convert = script.convert
 
 
-def _old_inputs() -> list[str]:
-    inputs = []
-    for folder in OLD_DIRS:
-        for path in sorted((ROOT / folder).iterdir()):
-            relative = str(path.relative_to(ROOT))
-            if relative in NOT_SCENARIOS:
-                continue
-            if path.is_dir() or path.suffix in (".zip", ".json"):
-                inputs.append(relative)
-    return inputs
-
-
-OLD_INPUTS = _old_inputs()
+OLD_INPUTS = sorted(path.name for path in LEGACY.iterdir())
 # Old inputs whose v3 document to_engine_input rejects as needing plan B.
 PLAN_B_INPUTS: set[str] = set()
 
 
 def read_old(name: str) -> tuple[dict, str]:
-    """Old dictionary and walkable WKT of a named input; assets are searched first."""
-    for folder in OLD_DIRS:
-        for path in (ROOT / folder).iterdir():
-            if path.name == name or path.stem == name:
-                return script.read_old_file(path)
-    return script.read_old_file(ROOT / name)
+    """Old dictionary and walkable WKT of a named input under ``tests/legacy_inputs``."""
+    for path in LEGACY.iterdir():
+        if path.name == name or path.stem == name:
+            return script.read_old_file(path)
+    raise FileNotFoundError(f"no old input named {name!r} in {LEGACY}")
 
 
 # --- small old dictionaries ------------------------------------------------
@@ -203,7 +185,7 @@ def test_spawn_dependent_exit_choice_is_noted_as_approximate():
 
 @pytest.mark.parametrize("name", OLD_INPUTS)
 def test_converted_files_validate(name):
-    old, wkt = script.read_old_file(ROOT / name)
+    old, wkt = script.read_old_file(LEGACY / name)
     v3, notes = convert(old, wkt)
     validate(v3)
     json.dumps(v3)
@@ -227,7 +209,7 @@ def _engine_profile(v3, area_id="jps-distributions_0"):
 
 
 def test_area_radius_and_speed_reach_the_engine():
-    v3, _ = convert(*read_old("corridor_simple"))
+    v3, _ = convert(old_scenario({"radius": 0.15, "v0": 1.2}), WALKABLE)
     assert _engine_profile(v3) == {
         "radius": {"distribution": "constant", "mean": 0.15},
         "desired_speed": {"distribution": "constant", "mean": 1.2},
@@ -235,18 +217,28 @@ def test_area_radius_and_speed_reach_the_engine():
 
 
 def test_gaussian_radius_reaches_the_engine():
-    v3, _ = convert(*read_old("quickstart"))
+    old = old_scenario({"radius_distribution": "gaussian", "radius_std": 0.05})
+    v3, _ = convert(old, WALKABLE)
     assert _engine_profile(v3)["radius"] == {"distribution": "gaussian", "mean": 0.2, "std": 0.05}
 
 
 def test_identical_areas_share_one_profile():
-    v3, _ = convert(*read_old("quickstart"))
+    old = old_scenario()
+    second = copy.deepcopy(old["distributions"]["jps-distributions_0"])
+    second["coordinates"] = _rect(6, 1, 10, 6)
+    old["distributions"]["jps-distributions_1"] = second
+    v3, _ = convert(old, WALKABLE)
+    assert len(v3["start_areas"]) == 2
     assert len(v3["agent_profiles"]) == 1
 
 
+WALKABLE_WITH_HOLE = "POLYGON ((0 0, 20 0, 20 10, 0 10, 0 0), (8 4, 12 4, 12 7, 8 7, 8 4))"
+
+
 def test_walkable_area_round_trips_exactly():
-    for name in ("quickstart", "journeys", "bottleneck"):
-        old, wkt = read_old(name)
+    old, wkt = read_old("journeys")
+    walkables = [(old, wkt), (old_scenario(), WALKABLE_WITH_HOLE)]
+    for old, wkt in walkables:
         _, translated = to_engine_input(convert(old, wkt)[0])
         assert shapely_wkt.loads(translated).equals_exact(shapely_wkt.loads(wkt), 0)
 
@@ -357,7 +349,7 @@ def test_premovement_without_parameters_takes_the_preset():
 
 
 def test_fallback_file_without_waits_keeps_no_routes():
-    v3, _ = convert(*read_old("bottleneck-zone"))
+    v3, _ = convert(old_scenario(routed=False), WALKABLE)
     assert "routes" not in v3
     assert "routes" not in start_area(v3)
 
@@ -450,7 +442,7 @@ def test_unknown_model_type_is_rejected():
 
 def test_command_line_writes_the_file_and_prints_notes(tmp_path, capsys):
     out = tmp_path / "scenario.json"
-    script.main([str(ROOT / "examples/assets/waiting-stage-corridor"), str(out)])
+    script.main([str(LEGACY / "waiting-stage-corridor"), str(out)])
     validate(json.loads(out.read_text()))
     assert "simulation: dt was left to the loader" in capsys.readouterr().out
 
@@ -459,15 +451,10 @@ def test_command_line_writes_the_file_and_prints_notes(tmp_path, capsys):
 
 _RUN = """
 import json, sys
-from jupedsim_scenarios import Scenario, run_scenario
-from jupedsim_scenarios.engine_input import to_engine_input
+from jupedsim_scenarios import load_scenario, run_scenario
 
 document, out = sys.argv[1:3]
-engine, wkt = to_engine_input(json.loads(open(document).read()))
-params = dict(engine["config"]["simulation_settings"]["simulationParams"])
-scenario = Scenario(raw=engine, walkable_area_wkt=wkt, model_type=params["model_type"],
-                    seed=engine["config"]["simulation_settings"]["baseSeed"], sim_params=params)
-result = run_scenario(scenario, every_nth_frame=10, output_path=out)
+result = run_scenario(load_scenario(document), every_nth_frame=10, output_path=out)
 if not result.success:
     sys.exit(f"simulation failed: {result.metrics.get('message', 'unknown')}")
 print(json.dumps({"evacuation_time": result.evacuation_time, "agents": result.total_agents}))
@@ -487,7 +474,7 @@ def test_converted_golden_fixture_reproduces_its_run(name, tmp_path):
     """
     pytest.importorskip("jupedsim")
     expected = EXPECTED[name]
-    old, wkt = script.read_old_file(GOLDEN / "fixtures" / name)
+    old, wkt = script.read_old_file(LEGACY / name)
     v3, _ = convert(old, wkt)
     assert v3["simulation"]["seed"] == expected["seed"]
     assert v3["simulation"]["dt"] == expected["dt"]

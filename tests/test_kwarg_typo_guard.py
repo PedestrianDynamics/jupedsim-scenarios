@@ -1,49 +1,52 @@
 """Unknown kwargs on `set_agent_params` / `set_model_params` raise loudly.
 
-Previously a typo (`radius_dist=` for `radius_distribution=`,
-`stength_neighbor_repulsion=` for `strength_...`) silently wrote a
-dead key and ran the simulation with default parameters. R2.3
-catches the typo at the setter call site with a difflib suggestion.
+A typo (`radius_dist=` for `radius_distribution=`,
+`stength_neighbor_repulsion=` for `strength_...`) would otherwise write
+a dead key and run the simulation with default parameters. The setter
+catches it at the call site with a difflib suggestion.
 """
 
 from __future__ import annotations
 
 import pytest
+from format_helpers import read_valid
 
 from jupedsim_scenarios import Scenario
 
-SMALL_WKT = "POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))"
-
 
 def _scenario() -> Scenario:
-    return Scenario(
-        raw={"distributions": {"d0": {"parameters": {}}}},
-        walkable_area_wkt=SMALL_WKT,
-        model_type="CollisionFreeSpeedModel",
-        seed=42,
-        sim_params={"max_simulation_time": 60},
-    )
+    return Scenario(raw=read_valid("waiting_corridor"))
+
+
+def _profile(s: Scenario, area_id: str = "hall") -> dict:
+    return s.raw["agent_profiles"][s.start_areas[area_id]["profiles"][0]["profile"]]
 
 
 def test_set_agent_params_typo_raises_with_suggestion():
     s = _scenario()
     with pytest.raises(TypeError, match="radius_distribution"):
-        s.set_agent_params("d0", radius_dist="gaussian")
+        s.set_agent_params("hall", radius_dist="gaussian")
 
 
 def test_set_agent_params_unknown_with_no_close_match_raises():
     s = _scenario()
     with pytest.raises(TypeError, match="totally_made_up_key"):
-        s.set_agent_params("d0", totally_made_up_key=1)
+        s.set_agent_params("hall", totally_made_up_key=1)
+
+
+def test_set_agent_params_rejects_the_count():
+    # The count is set_initial_count's job; set_agent_params holds the profile.
+    s = _scenario()
+    with pytest.raises(TypeError, match="number"):
+        s.set_agent_params("hall", number=10)
 
 
 def test_set_agent_params_accepts_known_kwargs():
     s = _scenario()
-    s.set_agent_params("d0", radius=0.3, desired_speed=1.4, number=10)
-    params = s.distributions["d0"]["parameters"]
-    assert params["radius"] == 0.3
-    assert params["desired_speed"] == 1.4
-    assert params["number"] == 10
+    s.set_agent_params("hall", radius=0.3, desired_speed=1.4)
+    profile = _profile(s)
+    assert profile["radius"]["mean"] == 0.3
+    assert profile["desired_speed"]["mean"] == 1.4
 
 
 def test_set_agent_params_deprecated_aliases_still_pass_guard():
@@ -51,24 +54,26 @@ def test_set_agent_params_deprecated_aliases_still_pass_guard():
     # the allow-list during the deprecation window.
     s = _scenario()
     with pytest.warns(DeprecationWarning):
-        s.set_agent_params("d0", v0=1.3)
-    assert s.distributions["d0"]["parameters"]["desired_speed"] == 1.3
+        s.set_agent_params("hall", v0=1.3)
+    assert _profile(s)["desired_speed"]["mean"] == 1.3
 
 
 def test_set_model_params_typo_raises_with_suggestion():
     s = _scenario()
+    s.model_type = "CollisionFreeSpeedModelTordeux2016"
     with pytest.raises(TypeError, match="strength_neighbor_repulsion"):
         s.set_model_params(stength_neighbor_repulsion=2.6)
 
 
-def test_set_model_params_accepts_known_kwargs_across_models():
-    # Cross-model keys are allowed (set params, then switch model). A
-    # GCFM-only key on a CFSM scenario must NOT raise.
+def test_set_model_params_accepts_the_current_models_names():
     s = _scenario()
-    s.set_model_params(strength_neighbor_repulsion=2.6)
-    s.set_model_params(gcfm_max_neighbor_repulsion_force=9.0)
-    s.set_model_params(sfm_body_force=120000)
-    s.set_model_params(wd_sigma=0.5)
+    s.model_type = "GeneralizedCentrifugalForceModel"
+    s.set_model_params(max_neighbor_repulsion_force=9.0)
+    s.model_type = "SocialForceModel"
+    s.set_model_params(body_force=120000)
+    s.model_type = "WarpDriverModel"
+    s.set_model_params(sigma=0.5)
+    assert s.raw["model"]["parameters"] == {"sigma": 0.5}
 
 
 def test_build_model_forwards_warpdriver_params(monkeypatch):
@@ -92,15 +97,11 @@ def test_set_model_params_unknown_raises():
         s.set_model_params(definitely_not_a_param=0.1)
 
 
-def test_set_agent_count_routes_through_set_agent_params():
-    # R3.3: set_agent_count is now a thin wrapper over set_agent_params,
-    # so it inherits the same positive-int validation and forces
-    # distribution_mode = "by_number".
+def test_set_initial_count_validates_and_replaces_a_density():
     s = _scenario()
-    s.set_agent_count("d0", 7)
-    params = s.distributions["d0"]["parameters"]
-    assert params["number"] == 7
-    assert params["distribution_mode"] == "by_number"
+    s.start_areas["hall"]["initial"] = {"density": 1.0}
+    s.set_initial_count("hall", 7)
+    assert s.start_areas["hall"]["initial"] == {"number": 7}
 
     with pytest.raises(ValueError, match="positive integer"):
-        s.set_agent_count("d0", 0)
+        s.set_initial_count("hall", 0)

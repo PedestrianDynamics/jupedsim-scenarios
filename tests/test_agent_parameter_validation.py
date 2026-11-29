@@ -13,6 +13,7 @@ import pathlib
 from types import SimpleNamespace
 
 import pytest
+from format_helpers import corridor_engine_input
 
 pytest.importorskip("jupedsim")
 
@@ -201,14 +202,14 @@ def test_gcfm_cross_field_uses_effective_b_min():
 
 
 def test_flow_area_invalid_fails_before_run(tmp_path):
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
+    data, walkable_wkt = corridor_engine_input()
     params = data["distributions"]["jps-distributions_0"]["parameters"]
     params["use_flow_spawning"] = True
     params["agent_parameter_overrides"] = {V2: {"time_gap": 0.0}}
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps(data))
 
-    polygon = shapely.from_wkt(data["walkable_area_wkt"])
+    polygon = shapely.from_wkt(walkable_wkt)
     simulation = jps.Simulation(
         model=jps.CollisionFreeSpeedModel(), geometry=build_geometry(polygon)
     )

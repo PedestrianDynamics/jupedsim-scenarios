@@ -1,57 +1,154 @@
 {
-  "_description": "Issue #15: narrow exit (5cm) + speed_factor zone — agent's body intersects the exit polygon but the routing's arrival waypoint lands outside, so the center-in-polygon despawn check never fires.",
-  "_expectations": {
-    "all_agents_evacuated": true,
-    "evacuation_time_range": [5, 30]
-  },
-  "walkable_area_wkt": "POLYGON ((0 0, 10.4 0, 10.4 2, 0 2, 0 0))",
-  "model_type": "CollisionFreeSpeedModel",
-  "seed": 42,
-  "config": {
-    "simulation_settings": {
-      "baseSeed": 42,
-      "simulationParams": {
-        "model_type": "CollisionFreeSpeedModel",
-        "max_simulation_time": 60
+  "format_version": 3,
+  "geometry": {
+    "regions": [
+      {
+        "id": "floor",
+        "height": 0.0,
+        "boundary": [
+          [
+            0.0,
+            0.0
+          ],
+          [
+            10.4,
+            0.0
+          ],
+          [
+            10.4,
+            2.0
+          ],
+          [
+            0.0,
+            2.0
+          ]
+        ],
+        "holes": []
       }
-    }
+    ]
   },
-  "distributions": {
-    "jps-distributions_0": {
-      "type": "polygon",
-      "coordinates": [[0.0, 0.8], [0.3, 0.8], [0.3, 1.2], [0.0, 1.2], [0.0, 0.8]],
-      "parameters": {
-        "number": 1,
-        "radius": 0.08,
-        "v0": 1.0,
-        "use_flow_spawning": false,
-        "distribution_mode": "by_number",
-        "radius_distribution": "constant",
-        "v0_distribution": "constant"
+  "simulation": {
+    "seed": 42,
+    "dt": 0.01,
+    "max_time": 60
+  },
+  "model": {
+    "type": "CollisionFreeSpeedModelTordeux2016"
+  },
+  "agent_profiles": {
+    "profile_0": {
+      "radius": {
+        "distribution": "constant",
+        "mean": 0.08
       },
-      "journey_weights": [{"journey_id": "jps-journeys_0", "weight": 100}]
+      "desired_speed": {
+        "distribution": "constant",
+        "mean": 1.0
+      }
     }
   },
   "exits": {
     "jps-exits_0": {
-      "type": "polygon",
-      "coordinates": [
-        [10.35, 0.8], [10.4, 0.8], [10.4, 1.2], [10.35, 1.2], [10.35, 0.8]
+      "areas": [
+        {
+          "region": "floor",
+          "boundary": [
+            [
+              10.35,
+              0.8
+            ],
+            [
+              10.4,
+              0.8
+            ],
+            [
+              10.4,
+              1.2
+            ],
+            [
+              10.35,
+              1.2
+            ]
+          ]
+        }
       ]
     }
   },
   "zones": {
     "jps-zones_0": {
-      "coordinates": [[0, 0], [10.4, 0], [10.4, 2], [0, 2], [0, 0]],
+      "region": "floor",
+      "boundary": [
+        [
+          0,
+          0
+        ],
+        [
+          10.4,
+          0
+        ],
+        [
+          10.4,
+          2
+        ],
+        [
+          0,
+          2
+        ]
+      ],
       "speed_factor": 0.5
     }
   },
-  "journeys_v2": [
-    {
-      "id": "jps-journeys_0",
-      "name": "jps-journeys_0",
-      "color": "#888888",
-      "sequence": ["jps-exits_0"]
+  "start_areas": {
+    "jps-distributions_0": {
+      "region": "floor",
+      "boundary": [
+        [
+          0.0,
+          0.8
+        ],
+        [
+          0.3,
+          0.8
+        ],
+        [
+          0.3,
+          1.2
+        ],
+        [
+          0.0,
+          1.2
+        ]
+      ],
+      "profiles": [
+        {
+          "profile": "profile_0",
+          "share": 1
+        }
+      ],
+      "initial": {
+        "number": 1
+      },
+      "routes": [
+        {
+          "route": "jps-journeys_0",
+          "weight": 100
+        }
+      ]
     }
-  ]
+  },
+  "routes": {
+    "jps-journeys_0": {
+      "targets": [
+        "jps-exits_0"
+      ]
+    }
+  },
+  "editor": {
+    "routes": {
+      "jps-journeys_0": {
+        "name": "jps-journeys_0",
+        "color": "#888888"
+      }
+    }
+  }
 }

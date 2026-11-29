@@ -69,10 +69,12 @@ def test_frame_rate_and_dt_come_from_live_simulation(corridor_scenario):
 
 
 def test_flow_spawning_without_journeys_spawns_agents(corridor_scenario):
-    # Without a journey every flow agent heads for its nearest exit.
-    corridor_scenario.raw["journeys_v2"] = []
-    params = corridor_scenario.distributions["jps-distributions_0"]["parameters"]
-    params.update(use_flow_spawning=True, flow_start_time=0, flow_end_time=5)
+    # Without a route every arrival heads for its nearest exit.
+    corridor_scenario.raw.pop("routes")
+    area = corridor_scenario.start_areas["jps-distributions_0"]
+    area.pop("routes")
+    del area["initial"]
+    corridor_scenario.set_arrivals(0, [{"start": 0, "end": 5, "number": 10}])
 
     result = run_scenario(corridor_scenario, seed=42)
     try:

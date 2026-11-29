@@ -6,9 +6,9 @@ import copy
 
 import numpy as np
 import pytest
-from format_helpers import read_valid, scenario_from
+from format_helpers import read_valid
 
-from jupedsim_scenarios import run_scenario
+from jupedsim_scenarios import Scenario, run_scenario
 from jupedsim_scenarios.premovement import sample_premovement
 
 # Drawn once with the web app's module: a=2.0, b=15.0, seed=7, five values.
@@ -68,7 +68,7 @@ def test_times_match_the_app_sampler(name):
 def corridor_with_premovement(**premovement):
     data = copy.deepcopy(read_valid("waiting_corridor"))
     data["start_areas"]["hall"]["premovement"] = premovement
-    return scenario_from(data)
+    return Scenario(raw=data)
 
 
 def test_run_with_premovement_needs_no_app_module():

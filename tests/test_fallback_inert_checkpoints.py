@@ -19,10 +19,10 @@ chain was always built exactly as designed.
 from __future__ import annotations
 
 import copy
-import json
 import pathlib
 
 import pytest
+from format_helpers import corridor_engine_input, engine_runner
 
 from jupedsim_scenarios.simulation_init import _checkpoint_carries_behavior
 
@@ -44,31 +44,20 @@ def _inert_checkpoint(coords):
 
 
 def _fallback_scenario(**overrides):
-    """Corridor fixture stripped of its journey, so every agent takes the
-    fallback (no ``journeys_v2``) path."""
+    """Corridor engine input stripped of its journey, so every agent takes the
+    fallback (no ``journeys_v2``) path. v3 cannot express this path: its
+    translation drops every waypoint no route names."""
     pytest.importorskip("jupedsim")
-    from jupedsim_scenarios import Scenario
 
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
-    data.pop("journeys_v2", None)
+    data, walkable_wkt = corridor_engine_input()
+    data["journeys_v2"] = []
     data["distributions"]["jps-distributions_0"].pop("journey_weights", None)
     data.update(copy.deepcopy(overrides))
-
-    sim_params = data["config"]["simulation_settings"]["simulationParams"]
-    return Scenario(
-        raw=data,
-        walkable_area_wkt=data["walkable_area_wkt"],
-        model_type=sim_params["model_type"],
-        seed=data["seed"],
-        sim_params=dict(sim_params),
-        source_path=str(FIXTURES / "corridor_simple.json"),
-    )
+    return data, walkable_wkt
 
 
-def _wait_info(scenario):
-    from jupedsim_scenarios import ScenarioRunner
-
-    with ScenarioRunner(scenario, seed=42) as runner:
+def _wait_info(engine_input):
+    with engine_runner(*engine_input, seed=42) as runner:
         return dict(runner._spawning_info["agent_wait_info"])
 
 
@@ -195,15 +184,13 @@ def test_inert_checkpoints_dropped_from_a_mixed_chain():
 
 def test_fallback_scenario_with_inert_checkpoints_evacuates():
     """End-to-end: the assertion the builder unit tests could never make."""
-    from jupedsim_scenarios import ScenarioRunner
-
     scenario = _fallback_scenario(
         checkpoints={
             CP_A: _inert_checkpoint([[5, 2], [6, 2], [6, 3], [5, 3], [5, 2]]),
             CP_B: _inert_checkpoint([[14, 2], [15, 2], [15, 3], [14, 3], [14, 2]]),
         }
     )
-    with ScenarioRunner(scenario, seed=42) as runner:
+    with engine_runner(*scenario, seed=42) as runner:
         runner.run_until()
         result = runner.result()
 
@@ -221,9 +208,7 @@ def test_multi_exit_fallback_feeds_both_exits():
     last hop was pinned to the exit nearest the spawn, but every agent first
     walked the whole chain, so they all arrived from the same place.
     """
-    from jupedsim_scenarios import ScenarioRunner
-
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
+    data, _ = corridor_engine_input()
     exits = {
         "jps-exits_0": {
             "type": "polygon",
@@ -268,6 +253,6 @@ def test_multi_exit_fallback_feeds_both_exits():
         f"agents only head for {targets}; the fallback path is not using both exits"
     )
 
-    with ScenarioRunner(scenario, seed=42) as runner:
+    with engine_runner(*scenario, seed=42) as runner:
         runner.run_until()
         assert runner.result().metrics["all_evacuated"]

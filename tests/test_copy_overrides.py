@@ -9,29 +9,25 @@ attribute assignment path is the single canonical mutation surface).
 
 from __future__ import annotations
 
-from jupedsim_scenarios import Scenario
+from format_helpers import read_valid
 
-SMALL_WKT = "POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))"
+from jupedsim_scenarios import Scenario
 
 
 def _scenario() -> Scenario:
-    return Scenario(
-        raw={},
-        walkable_area_wkt=SMALL_WKT,
-        model_type="CollisionFreeSpeedModel",
-        seed=42,
-        sim_params={"max_simulation_time": 60, "extra_knob": 1.5},
-    )
+    data = read_valid("waiting_corridor")
+    data["simulation"].update({"seed": 42, "max_time": 60})
+    return Scenario(raw=data)
 
 
 def test_copy_returns_independent_scenario():
     s = _scenario()
     clone = s.copy()
     # Mutating the clone doesn't bleed into the original.
-    clone.sim_params["max_simulation_time"] = 999
+    clone.max_simulation_time = 999
     clone.seed = 7
     clone.model_type = "SocialForceModel"
-    assert s.sim_params["max_simulation_time"] == 60
+    assert s.max_simulation_time == 60
     assert s.seed == 42
     assert s.model_type == "CollisionFreeSpeedModel"
 
@@ -49,9 +45,11 @@ def test_copy_then_assign_is_the_canonical_field_change_pattern():
 
 def test_copy_clones_raw_deeply():
     # raw is a nested dict; the deep copy must give the clone its own
-    # nested mutable state so add_distribution etc. don't reach back.
+    # nested mutable state so the setters don't reach back.
     s = _scenario()
-    s.raw["distributions"] = {"d0": {"parameters": {"number": 10}}}
+    s.raw["editor"] = {"ui": {"zoom": 1}}
     clone = s.copy()
-    clone.raw["distributions"]["d0"]["parameters"]["number"] = 99
-    assert s.raw["distributions"]["d0"]["parameters"]["number"] == 10
+    clone.raw["start_areas"]["hall"]["initial"]["number"] = 99
+    clone.raw["editor"]["ui"]["zoom"] = 2
+    assert s.raw["start_areas"]["hall"]["initial"]["number"] == 10
+    assert s.raw["editor"]["ui"]["zoom"] == 1

@@ -1,7 +1,7 @@
-"""``Scenario.plot(show_routes=...)`` journey overlay.
+"""``Scenario.plot(show_routes=...)`` route overlay.
 
-Journeys are drawn as curved arrows connecting the centroids of the elements
-in each journey's stage sequence.
+Routes are drawn as curved arrows from each start area that uses a route
+through the centroids of the route's targets.
 """
 
 from __future__ import annotations
@@ -11,9 +11,8 @@ import pytest
 from jupedsim_scenarios import load_scenario, run_scenario
 
 JOURNEY_SCENARIO = "examples/cookbook/scenario_files/stage-routing-square-room"
-# Newer web-editor export: routes live under ``journeys_v2`` (key ``sequence``)
-# while the legacy ``journeys`` array is empty.
-JOURNEY_V2_SCENARIO = "examples/assets/scenario.zip"
+# Two start areas, each on its own route.
+TWO_ROUTE_SCENARIO = "examples/assets/scenario.zip"
 
 
 def _arrow_count(ax):
@@ -30,25 +29,24 @@ def test_plot_draws_journey_arrows():
     matplotlib.use("Agg")
 
     scenario = load_scenario(JOURNEY_SCENARIO)
-    # One journey of four stages -> three connecting arrows.
+    # One start area on one route of two targets -> two connecting arrows.
     assert len(scenario.routes) == 1
     ax = scenario.plot()
-    assert _arrow_count(ax) == 3
+    assert _arrow_count(ax) == 2
     legend_labels = {t.get_text() for t in ax.get_legend().get_texts()}
     assert "Route" in legend_labels
 
 
-def test_plot_draws_journeys_v2_arrows():
+def test_plot_draws_one_path_per_route_and_start_area():
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
 
-    scenario = load_scenario(JOURNEY_V2_SCENARIO)
-    # Legacy `journeys` is empty here; routes come from `journeys_v2`.
-    assert scenario.raw.get("journeys", []) == []
-    assert len(scenario.routes) == len(scenario.raw["journeys_v2"])
+    scenario = load_scenario(TWO_ROUTE_SCENARIO)
+    assert len(scenario.routes) == 2
     assert f"Routes:        {len(scenario.routes)}" in scenario.summary()
     ax = scenario.plot()
-    assert _arrow_count(ax) > 0
+    # start -> 2 targets and start -> 3 targets.
+    assert _arrow_count(ax) == 5
     legend_labels = {t.get_text() for t in ax.get_legend().get_texts()}
     assert "Route" in legend_labels
 
