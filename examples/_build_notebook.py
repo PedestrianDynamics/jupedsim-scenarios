@@ -244,8 +244,9 @@ We plot two curves per model:
   linear fit `J = 1.9·b` reported in Fig. 4 of
   [Seyfried et al., *Enhanced empirical data for the fundamental diagram and the flow through bottlenecks*](https://arxiv.org/pdf/1007.4058).
 
-Watch the `CollisionFreeSpeedModelTordeux2016` point at `b = 0.8 m`: agents clog
-and only a fraction evacuates before the (raised) simulation cap fires.
+Watch the `CollisionFreeSpeedModelTordeux2016` points at `b = 0.8 m`, and at
+`b = 1.0 m` for one of the two seeds: agents clog and only a fraction
+evacuates before the (raised) simulation cap fires.
 Different models cope with the same narrow geometry differently — a
 useful reminder that "which model" is itself a parameter worth sweeping.
 """)
