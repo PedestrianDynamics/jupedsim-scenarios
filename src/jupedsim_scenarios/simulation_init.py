@@ -692,31 +692,62 @@ def _flow_windows(params: dict, n_agents: int) -> list[dict]:
     return [{"flow_start_time": start, "flow_end_time": end, "number": n_agents}]
 
 
-def _require_window_capacity(dist_id, windows: list[dict], max_capacity) -> None:
-    """Reject a window whose arrival rate exceeds what the area holds at once."""
+def _require_strict_spacing(dist_id, windows: list[dict], area_strict: bool, dt: float) -> None:
+    """Reject a strict window whose arrivals are due more often than once a step.
+
+    At most one agent per area is created in a step, so such a window can
+    never be met. A non-strict window is never rejected: its arrivals wait.
+    """
     for window in windows:
-        duration = window["flow_end_time"] - window["flow_start_time"]
-        flow_rate = window["number"] / duration
-        if flow_rate > max_capacity:
+        if not (area_strict or window.get("strict")):
+            continue
+        spacing = (window["flow_end_time"] - window["flow_start_time"]) / window["number"]
+        if spacing < dt:
             raise ValueError(
-                f"Distribution '{dist_id}': flow rate of {flow_rate:.1f} agents/s "
-                f"exceeds area capacity of {max_capacity} agents. "
-                f"Reduce the number of agents ({window['number']}) or increase "
-                f"the flow duration ({duration:.1f}s)."
+                f"Distribution '{dist_id}': strict window "
+                f"[{window['flow_start_time']}, {window['flow_end_time']}) spaces its "
+                f"{window['number']} arrivals {spacing:.4g}s apart, below the time step "
+                f"dt={dt}s; at most one agent is created per step. Reduce the number "
+                f"of agents, widen the window or drop strict."
             )
 
 
-def _flow_arrivals(dist_id, params: dict, n_agents: int, max_capacity) -> dict[str, Any]:
-    """Due times, strict flags and overall span of a flow start area."""
+def _arrival_premovement(params: dict, seed: int, area_key: str, n: int) -> list[float] | None:
+    """Pre-movement time of each arrival in due-time order, or None without one.
+
+    Drawn from a seed apart from the area's initial agents; an arrival's
+    clock starts when it is created.
+    """
+    if not params.get("use_premovement", False):
+        return None
+    base = params.get("premovement_seed")
+    base = seed if base is None else int(base)
+    return sample_with_presets(
+        params.get("premovement_distribution", "gamma"),
+        params.get("premovement_param_a"),
+        params.get("premovement_param_b"),
+        n,
+        base + zlib.crc32(f"{area_key}:arrivals".encode()) % (2**31),
+    )
+
+
+def _flow_arrivals(dist_id, params: dict, n_agents: int, dt: float, seed: int) -> dict[str, Any]:
+    """Due times, strict flags, pre-movement and overall span of a flow start area."""
     windows = _flow_windows(params, n_agents)
-    _require_window_capacity(dist_id, windows, max_capacity)
-    schedule = _arrival_schedule(windows, bool(params.get("strict_spawning", False)))
+    area_strict = bool(params.get("strict_spawning", False))
+    _require_strict_spacing(dist_id, windows, area_strict, dt)
+    schedule = _arrival_schedule(windows, area_strict)
     return {
         "arrival_times": [due for due, _ in schedule],
         "arrival_strict": [strict for _, strict in schedule],
+        "arrival_premovement": _arrival_premovement(params, seed, str(dist_id), len(schedule)),
         "start_time": min(w["flow_start_time"] for w in windows),
         "end_time": max(w["flow_end_time"] for w in windows),
     }
+
+
+def _any_arrival_premovement(flow_distributions: list[dict]) -> bool:
+    return any(d.get("arrival_premovement") for d in flow_distributions)
 
 
 def _initial_sample_seed(seed: int, area_key: str) -> int:
@@ -1515,7 +1546,9 @@ def _initialize_with_fallback(
                 logger.warning(f"No agents fit in distribution '{dist_id}'")
                 continue
 
-            arrivals = _flow_arrivals(dist_id, dist_params, n_agents, max_capacity)
+            arrivals = _flow_arrivals(
+                dist_id, dist_params, n_agents, simulation.delta_time(), seed
+            )
             n_agents = len(arrivals["arrival_times"])
             flow_start_time = arrivals["start_time"]
             flow_end_time = arrivals["end_time"]
@@ -1552,6 +1585,7 @@ def _initialize_with_fallback(
                     "end_time": flow_end_time,
                     "arrival_times": arrivals["arrival_times"],
                     "arrival_strict": arrivals["arrival_strict"],
+                    "arrival_premovement": arrivals["arrival_premovement"],
                     "area": clean_dist_area,
                 }
             )
@@ -1766,7 +1800,7 @@ def _initialize_with_fallback(
         "stage_map": stage_map,
         "exit_geometries": exit_geometries,
         "exits": exits,
-        "has_premovement": has_premovement,
+        "has_premovement": has_premovement or _any_arrival_premovement(flow_distributions),
         "premovement_times": premovement_times,
         "agent_wait_info": fallback_agent_wait_info,
         # Fallback path routes every agent to its nearest exit via direct
@@ -2253,7 +2287,9 @@ def _add_agents(
                     logger.warning(f"No agents fit in distribution {dist_key}")
                     continue
 
-                arrivals = _flow_arrivals(dist_key, params, n_agents, max_capacity)
+                arrivals = _flow_arrivals(
+                    dist_key, params, n_agents, simulation.delta_time(), seed
+                )
                 n_agents = len(arrivals["arrival_times"])
                 flow_start_time = arrivals["start_time"]
                 flow_end_time = arrivals["end_time"]
@@ -2286,6 +2322,7 @@ def _add_agents(
                         "end_time": flow_end_time,
                         "arrival_times": arrivals["arrival_times"],
                         "arrival_strict": arrivals["arrival_strict"],
+                        "arrival_premovement": arrivals["arrival_premovement"],
                         "journey_info": distribution_journeys,
                     }
                 )
@@ -2613,7 +2650,7 @@ def _add_agents(
         "global_parameters": global_parameters,
         "stage_map": stage_map,
         "exit_geometries": exit_geometries,
-        "has_premovement": has_premovement,
+        "has_premovement": has_premovement or _any_arrival_premovement(flow_distributions),
         "premovement_times": premovement_times,
         "agent_wait_info": agent_wait_info,
         "agent_journeys": agent_journeys,

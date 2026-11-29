@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 from format_helpers import read_valid, scenario_from
 
 from jupedsim_scenarios import ScenarioRunner, run_scenario
-from jupedsim_scenarios.direct_steering_runtime import get_agent_desired_speed
+from jupedsim_scenarios.direct_steering_runtime import extract_agent_xy, get_agent_desired_speed
 from jupedsim_scenarios.simulation_init import arrival_times
 
 # Holds one agent of radius 0.2 m: the centre needs 0.2 m wall clearance.
@@ -103,7 +105,7 @@ def test_arrivals_still_waiting_at_max_time_are_not_counted():
 def test_strict_window_fails_when_blocked_at_its_due_time():
     pytest.importorskip("jupedsim")
     arrivals = [{"start": 0, "end": 4, "number": 4, "strict": True}]
-    with pytest.raises(Exception, match=STRICT_ERROR):
+    with pytest.raises(RuntimeError, match=STRICT_ERROR):
         run_scenario(scenario_from(slow_one_agent_area(arrivals)), seed=1)
 
 
@@ -126,7 +128,7 @@ def test_strict_arrival_behind_a_backlog_fails():
         {"start": 0, "end": 3, "number": 3},
         {"start": 5, "end": 6, "number": 1, "strict": True},
     ]
-    with pytest.raises(Exception, match=rf"at time 5\.00s: a {STRICT_ERROR}"):
+    with pytest.raises(RuntimeError, match=rf"at time 5\.00s: a {STRICT_ERROR}"):
         run_scenario(scenario_from(slow_one_agent_area(arrivals)), seed=1)
 
 
@@ -179,7 +181,7 @@ def test_area_level_strict_spawning_makes_every_window_strict():
     scenario = scenario_from(slow_one_agent_area(arrivals))
     for dist in scenario.raw["distributions"].values():
         dist["parameters"]["strict_spawning"] = True
-    with pytest.raises(Exception, match=STRICT_ERROR):
+    with pytest.raises(RuntimeError, match=STRICT_ERROR):
         run_scenario(scenario, seed=1)
 
 
@@ -195,3 +197,65 @@ def test_initial_and_arrivals_add_up():
     created, total = run_and_record(scenario_from(data), until=25)
     assert total == 7
     assert created == [0, 0, 0, 5, 6, 20, 21]
+
+
+def test_non_strict_window_below_one_step_spacing_waits_one_per_step():
+    pytest.importorskip("jupedsim")
+    data = read_valid("two_windows")
+    data["start_areas"]["source"]["boundary"] = [[1, 0.5], [9, 0.5], [9, 4.5], [1, 4.5]]
+    data["start_areas"]["source"]["arrivals"] = [{"start": 0, "end": 0.1, "number": 30}]
+    due = arrival_times([{"flow_start_time": 0, "flow_end_time": 0.1, "number": 30}])
+    created, total = run_and_record(scenario_from(data), until=1)
+    assert total == 30
+    assert created == [round(k * 0.01, 6) for k in range(30)]
+    assert all(c >= d - 1e-9 for c, d in zip(created, due, strict=True))
+
+
+def test_strict_window_below_one_step_spacing_is_rejected():
+    pytest.importorskip("jupedsim")
+    data = read_valid("two_windows")
+    data["start_areas"]["source"]["arrivals"] = [
+        {"start": 0, "end": 0.1, "number": 30, "strict": True}
+    ]
+    with pytest.raises(ValueError, match=r"apart, below the time step dt=0\.01s"):
+        run_scenario(scenario_from(data), seed=1)
+
+
+def first_moves(data: dict, until: float) -> tuple[list[tuple[float, float]], list[float]]:
+    """Per agent in creation order: (creation time, time it is first 0.3 m
+    from where it began), and its pre-movement time counted from creation."""
+    start: dict[int, tuple[float, float, float]] = {}
+    moved: dict[int, float] = {}
+    with ScenarioRunner(scenario_from(data), seed=1) as runner:
+        while runner.elapsed_time < until:
+            before = runner.elapsed_time
+            runner.step()
+            for agent in runner.agents():
+                x, y = extract_agent_xy(agent)
+                start.setdefault(agent.id, (round(before, 6), x, y))
+                t0, x0, y0 = start[agent.id]
+                if agent.id not in moved and math.hypot(x - x0, y - y0) > 0.3:
+                    moved[agent.id] = runner.elapsed_time
+        releases = runner._premovement_times
+        runner.result().cleanup()
+    ids = sorted(start)
+    moves = [(start[i][0], moved.get(i, math.inf)) for i in ids]
+    waits = [round(releases[i]["premovement_time"] - start[i][0], 9) for i in ids]
+    return moves, waits
+
+
+def test_arrivals_wait_their_premovement_from_creation():
+    pytest.importorskip("jupedsim")
+    data = read_valid("two_windows")
+    area = data["start_areas"]["source"]
+    area["initial"] = {"number": 2}
+    area["premovement"] = {"distribution": "uniform", "a": 10.0, "b": 10.5}
+    moves, waits = first_moves(data, until=82)
+    assert len(moves) == 12
+    assert all(10.0 <= w <= 10.5 for w in waits)
+    assert all(moved >= created + 10.0 for created, moved in moves)
+    assert all(moved < math.inf for _, moved in moves)
+    # Exit targets are seeded from jupedsim's process-wide agent ids, so a
+    # second run in this process may move one step apart; the pre-movement
+    # times drawn for the same seed must be identical.
+    assert first_moves(data, until=82)[1] == waits

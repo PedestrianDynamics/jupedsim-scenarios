@@ -1756,6 +1756,9 @@ def _spawn_flow_agents(
             "radius": pending_radius,
             "v0": pending_v0,
         }
+        premovement = _arrival_premovement(flow_dist, arrival, current_time, pending_v0)
+        if premovement is not None:
+            flow_params["v0"] = 0.0
 
         spawned = _try_spawn_one_flow_agent(
             simulation=simulation,
@@ -1768,6 +1771,7 @@ def _spawn_flow_agents(
             agent_wait_info=agent_wait_info,
             agent_radii=agent_radii,
             flow_variant_rng=flow_variant_rng,
+            premovement=premovement,
         )
         if spawned:
             agent_counter_per_source[source_id] += 1
@@ -1785,7 +1789,31 @@ def _due_arrival(flow_dist: dict, spawned: int, current_time: float) -> int | No
     return spawned
 
 
-def _fail_if_strict_overdue(flow_dist, spawned, source_id, current_time, spawning_info) -> None:
+def _arrival_premovement(
+    flow_dist: dict, arrival: int, current_time: float, desired_speed: float
+) -> dict | None:
+    """Pre-movement entry for an arrival created now, or None without one.
+
+    The arrival's clock starts at its creation, so its release time is the
+    creation time plus its sampled pre-movement time.
+    """
+    times = flow_dist.get("arrival_premovement")
+    if not times:
+        return None
+    return {
+        "premovement_time": current_time + float(times[arrival]),
+        "desired_speed": desired_speed,
+        "activated": False,
+    }
+
+
+def _fail_if_strict_overdue(
+    flow_dist: dict,
+    spawned: int,
+    source_id: int,
+    current_time: float,
+    spawning_info: dict,
+) -> None:
     """Stop the run when a strict arrival due by now is still not created.
 
     Called after this step's attempt: any arrival still waiting with its due
@@ -1821,6 +1849,7 @@ def _try_spawn_one_flow_agent(
     agent_wait_info,
     agent_radii,
     flow_variant_rng,
+    premovement=None,
 ) -> bool:
     """Try every starting position for this source until one accepts.
 
@@ -1861,6 +1890,8 @@ def _try_spawn_one_flow_agent(
 
             agent_id = add_steered_agent(simulation, position, agent_state)
             agent_radii[agent_id] = flow_params.get("radius", 0.2)
+            if premovement is not None:
+                spawning_info["premovement_times"][agent_id] = {**premovement, "position": position}
 
             if (
                 selected_variant
