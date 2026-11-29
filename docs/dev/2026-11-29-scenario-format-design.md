@@ -310,6 +310,11 @@ This run contains 80 agents: 50 at the start and 15 in each window.
   Fields a profile leaves out come from `model.agent_defaults`
   **(proposal)**. This replaces the flat settings plus
   `agent_parameter_overrides`.
+- A profile field is a distribution with `distribution` (`constant` or
+  `gaussian`), `mean` and, for a Gaussian, `std`; all three are required
+  where they apply **(decided)**. There are no bounds keys (`min`, `max`,
+  `a`, `b`): the library would ignore them. A waiting time has the same
+  keys, but its `std` is optional with default 0.
 
 ### Model
 
@@ -319,6 +324,10 @@ This run contains 80 agents: 50 at the start and 15 in each window.
   `SocialForceModel`, `AnticipationVelocityModel`, `WarpDriverModel`.
 - `model.parameters` holds only the parameters of that model, without the
   `gcfm_` / `sfm_` / `v2_` / `wd_` prefixes **(proposal)**.
+- `model.parameters` holds the model-level parameters and
+  `model.agent_defaults` the per-agent fields, each in its own section
+  only **(decided)**. A name in the other section is rejected with a
+  message naming the right one, so a value cannot be written two ways.
 
 ### Features implemented by the scenarios module
 

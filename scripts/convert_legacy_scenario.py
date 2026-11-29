@@ -380,13 +380,15 @@ def _area_profile(ctx: _Context, key: str, params: dict) -> dict:
 
 
 def _old_profile(spec: dict) -> dict:
+    return {field: _old_sampled(spec[field]) for field in ("radius", "desired_speed")}
+
+
+def _old_sampled(entry: dict) -> dict:
+    """A profile entry; a gaussian without std, which gave the mean, becomes constant."""
+    if entry.get("distribution") == "gaussian" and entry.get("std") is None:
+        return _sampled(entry.get("mean"), "constant", None)
     return {
-        field: {
-            k: v
-            for k, v in spec[field].items()
-            if k in ("distribution", "mean", "std") and v is not None
-        }
-        for field in ("radius", "desired_speed")
+        k: v for k, v in entry.items() if k in ("distribution", "mean", "std") and v is not None
     }
 
 

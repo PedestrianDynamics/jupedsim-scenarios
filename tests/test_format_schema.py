@@ -13,6 +13,10 @@ SCHEMA_INVALID = [
     "wait_and_throughput",
     "window_zero",
     "old_format",
+    "profile_with_bounds",
+    "profile_without_mean",
+    "gaussian_without_std",
+    "unknown_distribution",
 ]
 
 

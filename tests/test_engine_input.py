@@ -233,14 +233,15 @@ def test_profile_gap_without_default_is_rejected():
     assert excinfo.value.path == "agent_profiles.p"
 
 
-def test_profile_distribution_keys_the_engine_ignores_are_dropped():
+@pytest.mark.parametrize("key", ["min", "max", "a", "b"])
+def test_profile_distribution_keys_the_engine_would_ignore_are_rejected(key):
     data = radius_only_corridor(desired_speed=1.1)
     data["agent_profiles"]["p"]["radius"] = {
-        "distribution": "gaussian", "mean": 0.2, "std": 0.02, "min": 0.1, "max": 0.3
+        "distribution": "gaussian", "mean": 0.2, "std": 0.02, key: 0.1
     }
-    engine, _, ids = translate(data)
-    radius = engine["population_profiles"][ids["profiles", "p"]]["radius"]
-    assert radius == {"distribution": "gaussian", "mean": 0.2, "std": 0.02}
+    with pytest.raises(ScenarioFormatError, match="unknown key") as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == f"agent_profiles.p.radius.{key}"
 
 
 def test_several_regions_are_not_supported_yet():
@@ -405,6 +406,20 @@ def test_exit_before_the_end_of_a_route_is_rejected():
     with pytest.raises(ScenarioFormatError, match="an exit must be the last target") as excinfo:
         to_engine_input(data)
     assert excinfo.value.path == "routes.r.targets[0]"
+
+
+def test_per_agent_field_under_parameters_names_agent_defaults():
+    data = corridor(model={"type": "CollisionFreeSpeedModel", "parameters": {"time_gap": 1.0}})
+    with pytest.raises(ScenarioFormatError, match="model.agent_defaults") as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == "model.parameters.time_gap"
+
+
+def test_model_level_parameter_under_agent_defaults_names_parameters():
+    model = {"type": "SocialForceModel", "agent_defaults": {"body_force": 1000.0}}
+    with pytest.raises(ScenarioFormatError, match="model.parameters") as excinfo:
+        to_engine_input(corridor(model=model))
+    assert excinfo.value.path == "model.agent_defaults.body_force"
 
 
 def test_ids_are_numbered_per_section_in_document_order():

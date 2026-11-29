@@ -148,6 +148,15 @@ def _model_keys(engine_type: str) -> dict[str, str]:
     return {**agent_keys, **_MODEL_LEVEL_KEYS.get(engine_type, {})}
 
 
+def model_section(engine_type: str, name: str) -> str | None:
+    """The ``model`` section a v3 parameter name belongs to, or None if unknown."""
+    if name in PER_AGENT_FIELDS.get(engine_type, {}) or name in _PROFILE_FIELDS:
+        return "agent_defaults"
+    if name in _MODEL_LEVEL_KEYS.get(engine_type, {}):
+        return "parameters"
+    return None
+
+
 def _translate_model(data: dict) -> dict[str, Any]:
     model = data["model"]
     engine_type = ENGINE_MODEL_NAMES[model["type"]]
@@ -155,12 +164,21 @@ def _translate_model(data: dict) -> dict[str, Any]:
     params: dict[str, Any] = {}
     for section in ("parameters", "agent_defaults"):
         for name, value in model.get(section, {}).items():
-            if section == "agent_defaults" and name in _PROFILE_FIELDS:
+            _check_model_section(model["type"], engine_type, section, name)
+            if name in _PROFILE_FIELDS:
                 continue
-            if name not in known:
-                raise _fail(f"model.{section}.{name}", f"not a parameter of {model['type']}")
             params[known[name]] = value
     return {"model_type": engine_type, **params}
+
+
+def _check_model_section(model_type: str, engine_type: str, section: str, name: str) -> None:
+    path = f"model.{section}.{name}"
+    home = model_section(engine_type, name)
+    if home is None:
+        raise _fail(path, f"not a parameter of {model_type}")
+    if home != section:
+        kind = "a per-agent field" if home == "agent_defaults" else "a model-level parameter"
+        raise _fail(path, f"is {kind} of {model_type}; it belongs under model.{home}")
 
 
 def _translate_simulation(data: dict) -> dict[str, Any]:

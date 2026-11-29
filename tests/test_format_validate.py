@@ -24,6 +24,10 @@ EXPECTED_PATH = {
     "windows_overlap": "start_areas.hall.arrivals[1]",
     "window_after_max_time": "start_areas.hall.arrivals[1]",
     "exit_inside_route": "routes.r.targets[0]",
+    "profile_with_bounds": "agent_profiles.adult.desired_speed.min",
+    "profile_without_mean": "agent_profiles.adult.desired_speed.mean",
+    "gaussian_without_std": "agent_profiles.adult.desired_speed.std",
+    "unknown_distribution": "agent_profiles.adult.desired_speed.distribution",
 }
 
 # Rejected by the validator only: the schema cannot express them.
@@ -159,6 +163,19 @@ UNSUPPORTED = {
 def test_unsupported_distribution_name_is_rejected(kind):
     name, mutate, path = UNSUPPORTED[kind]
     assert _rejected(_with(name, mutate)).path == path
+
+
+def test_waiting_time_without_std_is_accepted():
+    data = read_valid("waiting_corridor")
+    data["waypoints"]["desk"]["waiting_time"] = {"distribution": "gaussian", "mean": 5.0}
+    validate(data)
+
+
+@pytest.mark.parametrize("key", ["min", "max", "a", "b"])
+def test_waiting_time_bounds_are_rejected(key):
+    data = read_valid("waiting_corridor")
+    data["waypoints"]["desk"]["waiting_time"][key] = 1.0
+    assert _rejected(data).path == f"waypoints.desk.waiting_time.{key}"
 
 
 @pytest.mark.parametrize("family", ["gamma", "lognormal", "weibull", "uniform"])

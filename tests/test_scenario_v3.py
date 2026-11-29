@@ -19,6 +19,7 @@ from jupedsim_scenarios import (
     save_scenario,
     validate,
 )
+from jupedsim_scenarios.engine_input import to_engine_input
 
 VALID_DIR = FORMAT_DIR / "valid"
 LEGACY = pathlib.Path(__file__).parent / "legacy_inputs"
@@ -157,6 +158,21 @@ def test_switching_the_model_drops_parameters_it_does_not_know(corridor_v3):
     corridor_v3.set_model_params(body_force=1000.0)
     corridor_v3.model_type = "CollisionFreeSpeedModel"
     assert corridor_v3.raw["model"].get("parameters", {}) == {}
+    validate(corridor_v3.raw)
+
+
+def test_switching_the_model_moves_parameters_to_their_section(corridor_v3):
+    corridor_v3.model_type = "CollisionFreeSpeedModelTordeux2016"
+    corridor_v3.set_model_params(strength_neighbor_repulsion=3.0)
+    corridor_v3.model_type = "CollisionFreeSpeedModel"
+    model = corridor_v3.raw["model"]
+    assert model.get("parameters", {}) == {}
+    assert model["agent_defaults"]["strength_neighbor_repulsion"] == 3.0
+    to_engine_input(corridor_v3.raw)
+
+
+def test_gaussian_without_std_keeps_the_document_valid(corridor_v3):
+    corridor_v3.set_agent_params("hall", radius_distribution="gaussian")
     validate(corridor_v3.raw)
 
 

@@ -411,6 +411,22 @@ def test_implied_route_with_a_mix_of_constant_profiles_is_noted_as_a_different_r
     assert any(note.startswith("routes:") and "differ from the old run" in note for note in notes)
 
 
+def test_old_gaussian_profile_without_std_becomes_constant():
+    old, wkt = read_old("waiting-stage-corridor")
+    old["population_profiles"] = {
+        "adult": {
+            "radius": {"distribution": "gaussian", "mean": 0.2, "min": 0.1, "max": 0.3},
+            "desired_speed": {"distribution": "constant", "mean": 1.2},
+        },
+    }
+    mix = [{"profile": "adult", "share": 100}]
+    old["distributions"]["jps-distributions_0"]["parameters"]["population_mix"] = mix
+    v3, _ = convert(old, wkt)
+    validate(v3)
+    (profile,) = v3["agent_profiles"].values()
+    assert profile["radius"] == {"distribution": "constant", "mean": 0.2}
+
+
 def test_implied_route_with_one_constant_area_keeps_the_run():
     _, notes = convert(*read_old("waiting-stage-corridor"))
     assert not any("differ from the old run" in note for note in notes)

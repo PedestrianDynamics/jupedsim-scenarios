@@ -63,6 +63,7 @@ from .engine_input import (
     ENGINE_MODEL_NAMES,
     _model_keys,
     engine_ids,
+    model_section,
     to_engine_input,
 )
 from .format_v3 import MODEL_TYPES, SAMPLED_DISTRIBUTIONS, _check_arrivals, validate
@@ -391,6 +392,8 @@ def _sampled_value(current: dict, kwargs: dict[str, Any], field_name: str) -> di
         spec["std"] = kwargs[f"{field_name}_std"]
     if spec["distribution"] == "constant":
         spec.pop("std", None)
+    else:
+        spec.setdefault("std", 0.0)
     return spec
 
 
@@ -470,14 +473,23 @@ class Scenario:
 
     @model_type.setter
     def model_type(self, name: str) -> None:
-        """Switch the model; parameters the new model does not know are dropped."""
+        """Switch the model; parameters the new model does not know are dropped.
+
+        A parameter the new model knows moves to the section it belongs to
+        there, ``model.parameters`` or ``model.agent_defaults``.
+        """
         _ensure_choice("model_type", name, set(MODEL_TYPES))
         model = self.raw["model"]
         model["type"] = name
-        known = set(_model_keys(ENGINE_MODEL_NAMES[name])) | set(_PROFILE_FIELDS)
-        for section in ("parameters", "agent_defaults"):
-            if section in model:
-                model[section] = {k: v for k, v in model[section].items() if k in known}
+        engine_type = ENGINE_MODEL_NAMES[name]
+        present = [s for s in ("parameters", "agent_defaults") if s in model]
+        values = {k: v for s in present for k, v in model.pop(s).items()}
+        for key, value in values.items():
+            section = model_section(engine_type, key)
+            if section is not None:
+                model.setdefault(section, {})[key] = value
+        for section in present:
+            model.setdefault(section, {})
 
     @property
     def seed(self) -> int:

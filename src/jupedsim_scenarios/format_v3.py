@@ -220,11 +220,11 @@ def _check_model(value: Any, path: str) -> None:
 
 def _check_distribution(value: Any, path: str, allowed: tuple) -> None:
     dist = _object(value, path)
-    _keys(dist, path, ("distribution",), ("mean", "std", "min", "max", "a", "b"))
+    _keys(dist, path, ("distribution", "mean"), ("std",))
     _distribution_name(dist, path, allowed)
-    for key in ("mean", "min", "max", "a", "b"):
-        if key in dist:
-            _number(dist[key], _join(path, key))
+    _number(dist["mean"], _join(path, "mean"))
+    if dist["distribution"] == "gaussian" and "std" not in dist:
+        raise _fail(_join(path, "std"), "is required for a gaussian distribution")
     if "std" in dist:
         _number(dist["std"], _join(path, "std"), minimum=0)
 

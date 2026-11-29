@@ -99,23 +99,21 @@
     "distribution": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["distribution"],
+      "required": ["distribution", "mean"],
       "properties": {
-        "distribution": {"type": "string", "minLength": 1},
+        "distribution": {"enum": ["constant", "gaussian"]},
         "mean": {"type": "number"},
-        "std": {"type": "number", "minimum": 0},
-        "min": {"type": "number"},
-        "max": {"type": "number"},
-        "a": {"type": "number"},
-        "b": {"type": "number"}
-      }
+        "std": {"type": "number", "minimum": 0}
+      },
+      "if": {"properties": {"distribution": {"const": "gaussian"}}},
+      "then": {"required": ["std"]}
     },
     "waiting_time": {
       "type": "object",
       "additionalProperties": false,
       "required": ["distribution", "mean"],
       "properties": {
-        "distribution": {"type": "string", "minLength": 1},
+        "distribution": {"enum": ["constant", "gaussian"]},
         "mean": {"type": "number", "minimum": 0},
         "std": {"type": "number", "minimum": 0}
       }
@@ -125,7 +123,7 @@
       "additionalProperties": false,
       "required": ["distribution", "a", "b"],
       "properties": {
-        "distribution": {"type": "string", "minLength": 1},
+        "distribution": {"enum": ["gamma", "lognormal", "weibull", "uniform"]},
         "a": {"type": "number"},
         "b": {"type": "number"},
         "seed": {"type": ["integer", "null"]}
