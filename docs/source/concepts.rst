@@ -159,7 +159,9 @@ the agent profiles it lists (see :doc:`format`).
 :py:meth:`~jupedsim_scenarios.Scenario.set_agent_params` writes them to
 the start area's own profile; a profile shared with other start areas
 is copied first. It writes only the fields it is given, so the others
-keep following ``model.agent_defaults``.
+keep following ``model.agent_defaults``. If the area had no profile
+and ``model.agent_defaults`` lacks radius or desired speed, the value
+the area used so far (0.2 m, 1.2 m/s) is added there.
 
 .. code-block:: python
 

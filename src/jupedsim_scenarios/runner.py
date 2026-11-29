@@ -1110,8 +1110,9 @@ class Scenario:
         ``desired_speed_std``. The values go to the start area's own profile;
         a profile shared with other start areas is copied first, and an area
         without a profile gets one. Only the fields named are written, so the
-        others keep following ``model.agent_defaults``; a call without
-        arguments changes nothing. An area that mixes several profiles is
+        others keep following ``model.agent_defaults``; where that lacks
+        radius or desired speed, the value the area used so far is added
+        there. A call without arguments changes nothing. An area that mixes several profiles is
         refused.
 
         ``v0``, ``v0_std``, and ``v0_distribution`` are accepted as
@@ -1172,14 +1173,16 @@ class Scenario:
         }
 
     def _fallback_profile(self) -> dict:
-        """The engine fallbacks an area without a profile uses beyond ``agent_defaults``.
+        """An empty profile for an area that has none.
 
-        A profile leaves out what ``agent_defaults`` holds, so later changes
-        there still apply; the fallbacks are written because a profile
-        field missing from both is rejected.
+        The engine fallbacks the area used so far are written to
+        ``agent_defaults`` where it lacks them, so the new profile leaves
+        them out and later changes there still apply.
         """
-        defaults = self.raw["model"].get("agent_defaults", {})
-        return {k: v for k, v in self._default_profile().items() if k not in defaults}
+        defaults = self.raw["model"].setdefault("agent_defaults", {})
+        for name, spec in self._default_profile().items():
+            defaults.setdefault(name, spec["mean"])
+        return {}
 
     def _free_profile_id(self, area_id: str) -> str:
         profiles = self.raw.get("agent_profiles", {})
@@ -2162,7 +2165,7 @@ class ScenarioRunner:
             _ensure_positive_number("dt", dt)
         self._max_time = sim_params.get("max_simulation_time", 300)
         self._walkable_polygon = wkt.loads(walkable_wkt)
-        self._seed = seed if seed is not None else settings.get("baseSeed", 42)
+        self._seed = _ensure_seed(seed) if seed is not None else settings.get("baseSeed", 42)
         self._every_nth_frame = every_nth_frame
         self._closed = False
 

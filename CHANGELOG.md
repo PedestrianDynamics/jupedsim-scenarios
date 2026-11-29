@@ -132,8 +132,9 @@ earlier format are no longer loaded.
   area's own agent profile; a profile shared with other start areas is
   copied first, and an area that mixes several profiles is refused with
   `PopulationMixError`. It writes only the fields it is given, so the
-  others keep following `model.agent_defaults`; called without arguments
-  it changes nothing.
+  others keep following `model.agent_defaults` (which receives the
+  value used so far where it lacks radius or desired speed); called
+  without arguments it changes nothing.
 - `scale_agents` scales `initial.number` and every window's `number`;
   `mode="flow"` stretches the windows and leaves the initial population
   alone.

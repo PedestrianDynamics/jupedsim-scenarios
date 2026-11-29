@@ -219,11 +219,20 @@ def test_set_agent_params_writes_only_the_named_field(corridor_v3):
     assert _engine_profile(corridor_v3, "hall")["desired_speed"]["mean"] == 1.1
 
 
-def test_set_agent_params_keeps_the_fallback_without_an_agent_default(corridor_v3):
+def test_set_agent_params_follows_agent_defaults_added_later(corridor_v3):
     corridor_v3.set_agent_params("hall", radius=0.25)
     (profile,) = corridor_v3.raw["agent_profiles"].values()
-    assert profile["desired_speed"] == {"distribution": "constant", "mean": 1.2}
-    assert _engine_profile(corridor_v3, "hall")["radius"]["mean"] == 0.25
+    assert profile == {"radius": {"distribution": "constant", "mean": 0.25}}
+    assert _engine_profile(corridor_v3, "hall")["desired_speed"]["mean"] == 1.2
+    corridor_v3.raw["model"]["agent_defaults"]["desired_speed"] = 0.6
+    assert _engine_profile(corridor_v3, "hall")["desired_speed"]["mean"] == 0.6
+    validate(corridor_v3.raw)
+
+
+@pytest.mark.parametrize("seed", [-1, 2**31, 1.5, True])
+def test_run_scenario_checks_the_seed_argument(corridor_v3, seed):
+    with pytest.raises(ValueError, match="seed must be an integer from 0 to 2147483647"):
+        run_scenario(corridor_v3, seed=seed)
 
 
 def test_set_agent_params_without_arguments_changes_nothing(corridor_v3):
