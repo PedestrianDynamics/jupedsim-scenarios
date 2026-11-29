@@ -53,9 +53,13 @@ DataFrame. pandas is not installed with the library; it comes with the
 pip install "jupedsim-scenarios[viz]"
 ```
 
-`load_scenario` accepts a ZIP archive, a directory containing
-`<name>.json` + `<name>.wkt`, or a single self-contained JSON file
-(geometry embedded as `walkable_area_wkt`).
+`load_scenario` reads a scenario in format version 3: a
+`scenario.json` file, a directory that holds one, or a ZIP archive
+exported from the web editor. The file format is described in
+[`docs/source/format.rst`](docs/source/format.rst). Scenarios of the
+old format (`distributions`, `journeys_v2` and a separate `.wkt`) are
+not loaded; open them in the web editor, which converts them, and
+download them again.
 
 To build a `Scenario` in pure Python — without going through a
 web-app export — see
@@ -63,7 +67,7 @@ web-app export — see
 
 Already writing vanilla `jupedsim` code by hand? See
 [`examples/howtos/12_from_vanilla_jupedsim.ipynb`](examples/howtos/12_from_vanilla_jupedsim.ipynb):
-the same bottleneck study in ~45 lines of vanilla JuPedSim vs. ~10
+the same bottleneck study in ~45 lines of vanilla JuPedSim vs. ~20
 lines here, plus a parameters × seeds sweep in one call.
 
 ### Quick script: run a ZIP and bundle the trajectory
@@ -71,7 +75,7 @@ lines here, plus a parameters × seeds sweep in one call.
 [`examples/run_zip.py`](examples/run_zip.py) loads a scenario ZIP,
 runs it, prints summary metrics (evacuation time, wall-clock time,
 agent counts), and writes `<name>_run.zip` containing the original
-`config.json` + `geometry.wkt` plus `trajectory.h5` — ready to
+`scenario.json` plus `trajectory.h5` — ready to
 drop back into the web app for visualization.
 
 ```bash
@@ -144,35 +148,42 @@ For deeper coverage see the how-to notebooks:
 
 ## Population profiles
 
-A scenario can describe a mixed crowd. Profiles are declared once at the
-top level and referenced by share from each spawn area:
+A scenario can describe a mixed crowd. Profiles are declared once under
+`agent_profiles` and referenced by share from each start area:
 
 ```json
 {
-  "population_profiles": {
+  "agent_profiles": {
     "adults": {
-      "desired_speed": {"mean": 1.44, "std": 0.29, "distribution": "gaussian"},
-      "radius": {"mean": 0.2, "std": null, "distribution": "constant"}
+      "desired_speed": {"distribution": "gaussian", "mean": 1.44, "std": 0.29},
+      "radius": {"distribution": "constant", "mean": 0.2}
     },
     "older_adults": {
-      "desired_speed": {"mean": 1.04, "std": 0.27, "distribution": "gaussian"},
-      "radius": {"mean": 0.2, "std": null, "distribution": "constant"}
+      "desired_speed": {"distribution": "gaussian", "mean": 1.04, "std": 0.27},
+      "radius": {"distribution": "constant", "mean": 0.2}
     }
   },
-  "distributions": {
-    "start": {"parameters": {"population_mix": [
-      {"profile": "adults", "share": 70},
-      {"profile": "older_adults", "share": 30}
-    ]}}
+  "start_areas": {
+    "start": {
+      "region": "floor",
+      "boundary": [[1, 1], [4, 1], [4, 4], [1, 4]],
+      "initial": {"number": 40},
+      "profiles": [
+        {"profile": "adults", "share": 70},
+        {"profile": "older_adults", "share": 30}
+      ]
+    }
   }
 }
 ```
 
-Shares are integers of at least 1 and total 100. When a mix is present it
-exclusively owns radius and desired speed for that area; areas without a
-mix behave as before. With two or more groups, fixed-count areas assign
-agents by largest-remainder counts shuffled with the seed, and flow areas
-draw one seeded profile per arrival. Placement spacing uses twice the
+Shares are positive numbers and relative; when the scenario runs, the
+shares of a start area become whole percentages totalling 100, and a
+share below 1 % is rejected. The profiles own radius and desired speed
+for that area; fields a profile leaves out come from
+`model.agent_defaults`. With two or more profiles, the initial agents
+are assigned by largest-remainder counts shuffled with the seed, and
+arrivals draw one seeded profile each. Placement spacing uses twice the
 largest effective mean radius, a heuristic that does not guarantee
 non-overlap. Invalid mixes raise `PopulationMixError`.
 
@@ -198,7 +209,7 @@ Two entry points cover the common cases:
 
 ```python
 scenario = load_scenario("my_scenario.zip")
-scenario.plot()                      # static geometry: distributions, exits, zones, checkpoints
+scenario.plot()                      # static geometry: start areas, exits, zones, waypoints
 
 result = run_scenario(scenario, seed=42)
 result.visualise()                   # interactive plotly playback of the trajectory

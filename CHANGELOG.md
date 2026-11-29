@@ -11,6 +11,33 @@ The library now runs on JuPedSim 2.0 and no longer on JuPedSim 1.4. This
 prepares moving it into JuPedSim. The core installs with `jupedsim`,
 `shapely`, `numpy` and `joblib` only.
 
+Scenarios are now files of the scenario format version 3, one
+`scenario.json` described in `docs/source/format.rst`. Files of the
+earlier format are no longer loaded.
+
+### Added
+
+- Scenario format version 3: one `scenario.json` that runs on its own,
+  with regions and connectors, exits and waypoints made of areas, zones,
+  start areas with an initial population and arrival windows, agent
+  profiles, routes, and an `editor` object the library ignores and
+  keeps. The reference page is `docs/source/format.rst`. The library
+  runs single-region scenarios; several regions, connectors, closed
+  routes, separate areas of one target and profile fields other than
+  radius and desired speed are valid in the file and rejected at run
+  time with a `ScenarioFormatError`.
+- A JSON Schema for the format, `jupedsim_scenarios/schema/scenario-v3.json`,
+  with the `$id` `https://www.jupedsim.org/schemas/scenario/v3.json`.
+- `validate(document)` checks a document in Python and raises
+  `ScenarioFormatError` with the path of the first entry that breaks a
+  rule, for example `start_areas.office.initial.number`.
+- `Scenario.regions`, `Scenario.start_areas`, `Scenario.seed` and
+  `Scenario.model_type` as properties over the document,
+  `Scenario.set_initial_count` and `Scenario.set_arrivals`.
+- `scripts/convert_legacy_scenario.py`, a development script that
+  converts a scenario of the old format and lists what it could not
+  carry over faithfully.
+
 ### Removed
 
 - The `jps-scenarios` command (`run`, `sweep`, `report`) and the module
@@ -25,6 +52,17 @@ prepares moving it into JuPedSim. The core installs with `jupedsim`,
   position, journey or stage.
 - The `ori_x` and `ori_y` columns of `trajectory_dataframe()`. JuPedSim's
   HDF5 trajectory does not store the orientation.
+- Loading scenarios of the old format (a JSON file with `distributions`
+  and `journeys_v2`, a separate `.wkt` geometry, or a JSON file with
+  `walkable_area_wkt`). `load_scenario` raises `ScenarioFormatError` at
+  `format_version` for such a file. Open it in the web editor, which
+  converts it to format 3, and download it again.
+- `Scenario.walkable_area_wkt`. Read `Scenario.walkable_polygon`; change
+  the geometry in `scenario.raw["geometry"]["regions"]`.
+- The `set_agent_params` keys `number`, `distribution_mode`,
+  `percentage`, `use_flow_spawning`, `flow_start_time`, `flow_end_time`
+  and `agent_parameter_overrides`. They raise `TypeError`; use
+  `set_initial_count`, `set_arrivals` or agent profiles.
 
 ### Changed
 
@@ -40,11 +78,58 @@ prepares moving it into JuPedSim. The core installs with `jupedsim`,
   `ScenarioResult.sqlite_file` is now `trajectory_file`, the
   `sqlite_path` column and key of a sweep are now `trajectory_path`, and
   trial files are named `trial_<index>.h5`.
-- The model names of the scenario JSON are unchanged and map to the
-  renamed JuPedSim classes: `CollisionFreeSpeedModel` to
-  `CollisionFreeSpeedModelTordeux2016`, `CollisionFreeSpeedModelV2` to
-  `CollisionFreeSpeedModel`, `CollisionFreeSpeedModelV3` to
-  `MotivationCollisionFreeSpeedModel`.
+- Model names are the JuPedSim 2.0 class names, in the scenario file
+  and in `Scenario.model_type`. `CollisionFreeSpeedModel` now selects
+  the JuPedSim 2.0 class of that name, the earlier
+  `CollisionFreeSpeedModelV2`. The original collision-free speed model
+  is `CollisionFreeSpeedModelTordeux2016`, and
+  `CollisionFreeSpeedModelV3` is now `MotivationCollisionFreeSpeedModel`.
+  Model parameters lose their prefixes (`gcfm_`, `sfm_`, `v2_`, `wd_`,
+  ...); `set_model_params` takes the names of the current model, for
+  example `time_gap`, and raises `TypeError` for any other name.
+- `load_scenario` reads a `scenario.json` file, a directory holding one,
+  or a ZIP archive holding one, and validates it. `save_scenario`
+  validates the scenario and writes `scenario.json`: a path ending in
+  `.json` is that file, a `.zip` path gets a ZIP holding it, any other
+  path is a directory that receives it. The document's key order and its
+  `editor` object are kept.
+- `Scenario` holds the v3 document as `raw` and nothing else; it is
+  built as `Scenario(raw=document, source_path=None)`. `sim_params` is a
+  read-only view; set values with `seed`, `max_simulation_time`,
+  `set_model_params` or `raw`.
+- Renamed public names, without aliases:
+
+  | Before | Now |
+  |---|---|
+  | `Scenario.distributions` | `Scenario.start_areas` |
+  | `Scenario.add_distribution` | `Scenario.add_start_area` |
+  | `Scenario.remove_distribution` | `Scenario.remove_start_area` |
+  | `Scenario.list_distributions` (rows with `flow`) | `Scenario.list_start_areas` (rows with `arrivals`) |
+  | `Scenario.set_agent_count` | `Scenario.set_initial_count` |
+  | `Scenario.set_flow_schedule` | `Scenario.set_arrivals` (windows `{"start", "end", "number"}`) |
+  | `max_agents_for_distribution` | `max_agents_for_start_area` |
+  | `capacity.distribution_walkable_area` | `capacity.start_area_walkable_area` |
+  | `Scenario.routes` as a list of target lists | `Scenario.routes` as a mapping of route id to `{"targets": [...]}` |
+  | the `distribution_id` keyword of the setters | `start_area_id` |
+
+- Ids generated by `add_*` follow the section: `start_area_0`,
+  `exit_0`, `waypoint_0`, `zone_0`. Exits and waypoints share one id
+  namespace.
+- `add_waypoint(..., waiting_time=t)` stores the wait as
+  `{"distribution": "constant", "mean": t}`, and `add_exit` leaves out
+  `max_throughput` when it is 0. `set_waypoint_waiting_time` refuses a
+  waypoint with a throughput limit. `remove_exit` and `remove_waypoint`
+  refuse a target that a route names.
+- `set_agent_params` writes radius and desired speed to the start
+  area's own agent profile; a profile shared with other start areas is
+  copied first, and an area that mixes several profiles is refused with
+  `PopulationMixError`.
+- `scale_agents` scales `initial.number` and every window's `number`;
+  `mode="flow"` stretches the windows and leaves the initial population
+  alone.
+- A waypoint is used only by the routes that name it. The fallback that
+  chained all waypoints in file order is gone; a scenario without routes
+  sends each agent to the exit nearest to where it is created.
 - `CollisionFreeSpeedModelV2` has a new per-agent field
   `neighbor_repulsion_anisotropy` (setting
   `v2_neighbor_repulsion_anisotropy`). It defaults to 0, the isotropic
@@ -67,9 +152,7 @@ prepares moving it into JuPedSim. The core installs with `jupedsim`,
   `Scenario.routes` and returns each route as the list of its target
   keys. `plot(show_journeys=...)` is now `plot(show_routes=...)`, and
   `summary()`, the HTML summary and the plot legend say "Waypoints" and
-  "Routes". The scenario JSON keeps its keys (`checkpoints`,
-  `journeys_v2`, `journey_weights`), so web-editor exports load
-  unchanged.
+  "Routes".
 
 ### Fixed
 
@@ -82,6 +165,25 @@ prepares moving it into JuPedSim. The core installs with `jupedsim`,
 - Flow spawning in a scenario without journeys spawned no agent, and the
   run was reported as completed with zero agents. Flow agents now head
   for their nearest exit.
+- Arrivals are created inside their own window. Arrival `k` of a window
+  is due at `start + k * (end - start) / number`. Before, the agents of
+  all windows were spread over the span from the first start to the
+  last end, also between the windows.
+- A start area with an initial population and arrivals creates both.
+  Before, the initial population of a flow area was not created.
+- Arrivals get a pre-movement time. Its clock starts when the arrival is
+  created; the clock of an initial agent starts at time zero. Before,
+  arrivals moved off at once.
+- Pre-movement works without the web app. The sampler was imported from
+  a module that only the web app has; it is now part of the library.
+- A strict arrival window stops the run with an error when one of its
+  arrivals cannot be created at its due time. Before, `strict` had no
+  effect.
+- A blocked arrival of a window that is not strict is created as soon
+  as the start area has room, also after its window has ended.
+- A window is no longer rejected at set-up for its arrival rate unless it
+  is strict. A strict window whose arrivals are due more often than once
+  per time step is rejected.
 
 ## [0.11.0] — 2026-11-07
 
