@@ -3,7 +3,7 @@ Cookbook
 ========
 
 Worked examples covering realistic research workflows: model
-comparisons, fundamental diagrams, stage routing, and parameter
+comparisons, fundamental diagrams, waypoint routing, and parameter
 sweeps that touch multiple parts of the API at once.
 
 The notebooks use pandas, matplotlib and plotly, and PedPy where they

@@ -1,7 +1,7 @@
 """``Scenario.add_*`` / ``remove_*`` operations (R2.1).
 
 Scientists who never used the web UI can extend a loaded scenario in
-pure Python — adding distributions, exits, zones, and stages without
+pure Python — adding distributions, exits, zones, and waypoints without
 cracking open ``Scenario.raw``. The methods mirror the JSON schema so
 round-trips with the web UI keep working.
 """
@@ -91,7 +91,7 @@ def test_add_exit_default_no_throttling():
     assert s.exits[eid]["enable_throughput_throttling"] is False
 
 
-# -- add_zone + add_stage ---------------------------------------------
+# -- add_zone + add_waypoint ---------------------------------------------
 
 
 def test_add_zone_records_speed_factor():
@@ -102,10 +102,10 @@ def test_add_zone_records_speed_factor():
 
 def test_add_stage_records_waiting_time():
     s = _scenario()
-    sid = s.add_stage([(5, 5), (6, 5), (6, 6), (5, 6)], waiting_time=3.0)
-    # raw["checkpoints"] is the JSON-schema location; Scenario.stages is
+    sid = s.add_waypoint([(5, 5), (6, 5), (6, 6), (5, 6)], waiting_time=3.0)
+    # raw["checkpoints"] is the JSON-schema location; Scenario.waypoints is
     # the runtime-vocabulary alias.
-    assert s.stages[sid]["waiting_time"] == 3.0
+    assert s.waypoints[sid]["waiting_time"] == 3.0
     assert sid in s.raw["checkpoints"]
 
 
@@ -128,7 +128,7 @@ def test_remove_unknown_raises():
     with pytest.raises(KeyError):
         s.remove_zone("nope")
     with pytest.raises(KeyError):
-        s.remove_stage("nope")
+        s.remove_waypoint("nope")
 
 
 def test_remove_exit_accepts_int_index():
@@ -140,6 +140,6 @@ def test_remove_exit_accepts_int_index():
     s.remove_exit(0)
     assert len(s.exits) == 1
     # Negative / out-of-range index raises IndexError with the same
-    # shape as distributions/zones/stages.
+    # shape as distributions/zones/waypoints.
     with pytest.raises(IndexError):
         s.remove_exit(5)

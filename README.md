@@ -129,7 +129,7 @@ sweep.cleanup()
 mutator to an isolated `.copy()` of the base, and runs the trials.
 `workers=0` uses one worker per CPU. For sweeps that need a different
 scenario *shape* per trial — geometry that depends on the parameters,
-journeys that vary — use `run_sweep_from_factory` instead.
+routes that vary — use `run_sweep_from_factory` instead.
 
 For a plain seed sweep, `run_local(scenario, out_dir=..., seeds=10,
 workers=4)` loads the scenario, runs the seeds and writes
@@ -206,7 +206,7 @@ result.visualise(save_path="run.html")  # write a self-contained interactive pag
 ```
 
 `Scenario.plot()` returns a matplotlib `Axes`; pass `ax=` to draw into an
-existing figure, or `show_journeys=False` / `show_trajectories=` to control
+existing figure, or `show_routes=False` / `show_trajectories=` to control
 overlays. `ScenarioResult.visualise()` returns a `plotly.graph_objects.Figure`
 that renders inline in Jupyter — just make it the last line of a cell. Frames
 are subsampled automatically for long runs; override with `every_nth_frame`.
@@ -255,8 +255,8 @@ On the table for future releases:
 - Greenfield `Scenario()` constructor — a builder shape that doesn't
   require pre-loading a JSON template (R3.7 in
   [`docs/dev/api-design-cleanup.md`](docs/dev/api-design-cleanup.md)).
-- Typed `Zone` / `Stage` view classes with property setters,
-  replacing the `set_zone_speed_factor` / `set_checkpoint_waiting_time`
+- Typed `Zone` / `Waypoint` view classes with property setters,
+  replacing the `set_zone_speed_factor` / `set_waypoint_waiting_time`
   wrappers (R3.10).
 - Removal of the `v0` / `v0_std` / `v0_distribution` deprecated kwargs
   (currently still accepted with `DeprecationWarning`).

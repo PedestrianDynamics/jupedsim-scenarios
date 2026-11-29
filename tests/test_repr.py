@@ -39,7 +39,7 @@ def test_repr_is_one_line_and_contains_key_facts():
     assert "agents≈25" in r
     assert "exits=2" in r
     assert "distributions=2" in r
-    assert "stages=1" in r
+    assert "waypoints=1" in r
     assert "zones=3" in r
 
 
@@ -56,7 +56,7 @@ def test_repr_html_is_valid_table_markup():
     assert html.startswith("<table")
     assert html.endswith("</table>")
     assert html.count("<tr>") == html.count("</tr>")
-    for field in ("Model", "Seed", "Exits", "Distributions", "Stages", "Zones"):
+    for field in ("Model", "Seed", "Exits", "Distributions", "Waypoints", "Zones"):
         assert f">{field}<" in html
 
 

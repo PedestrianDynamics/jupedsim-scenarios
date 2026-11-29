@@ -77,7 +77,7 @@ def test_roundtrip_preserves_additive_ops(tmp_path):
     )
     eid = s.add_exit([(8, 0), (10, 0), (10, 10), (8, 10)], max_throughput=1.5)
     zid = s.add_zone([(4, 4), (6, 4), (6, 6), (4, 6)], speed_factor=0.5)
-    sid = s.add_stage([(5, 5), (6, 5), (6, 6), (5, 6)], waiting_time=3.0)
+    sid = s.add_waypoint([(5, 5), (6, 5), (6, 6), (5, 6)], waiting_time=3.0)
 
     target = tmp_path / "s.json"
     save_scenario(s, target)
@@ -90,8 +90,8 @@ def test_roundtrip_preserves_additive_ops(tmp_path):
     assert loaded.exits[eid]["max_throughput"] == 1.5
     assert zid in loaded.zones
     assert loaded.zones[zid]["speed_factor"] == 0.5
-    assert sid in loaded.stages
-    assert loaded.stages[sid]["waiting_time"] == 3.0
+    assert sid in loaded.waypoints
+    assert loaded.waypoints[sid]["waiting_time"] == 3.0
 
 
 def test_roundtrip_via_to_json_string(tmp_path):

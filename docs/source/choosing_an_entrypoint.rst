@@ -18,7 +18,7 @@ Pick the smallest tool that fits your goal.
    * - Sweep one or more numeric parameters
      - :py:func:`~jupedsim_scenarios.run_sweep`
      - :doc:`notebooks/howtos/05_sweep_basics`
-   * - Sweep where geometry or journeys change per trial
+   * - Sweep where geometry or routes change per trial
      - :py:func:`~jupedsim_scenarios.run_sweep_from_factory`
      - :doc:`notebooks/howtos/11_sweep_via_copy`
    * - Save a sweep and re-open it in another session
@@ -39,7 +39,7 @@ Rules of thumb
   Define ``axes`` (the values to vary) and ``apply`` (the mutator
   per axis). The cartesian product is run with multi-process workers.
 
-- **Per-trial geometry / journey → ``run_sweep_from_factory``.**
+- **Per-trial geometry / route → ``run_sweep_from_factory``.**
   Provide a callable that returns a freshly-built ``Scenario`` for
   each parameter combination. Use this when ``axes + apply`` cannot
   express the variation.
