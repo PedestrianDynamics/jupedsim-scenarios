@@ -65,7 +65,7 @@ _MODEL_LEVEL_KEYS: dict[str, dict[str, str]] = {
     ),
 }
 
-_PROFILE_FIELDS = ("radius", "desired_speed")
+PROFILE_FIELDS = ("radius", "desired_speed")
 # Engine id prefix per section; the engine routes by these prefixes.
 _ID_PREFIXES = {
     "start_areas": "jps-distributions_",
@@ -141,7 +141,7 @@ def _target_polygon(path: str, areas: list[dict]) -> list[list[float]]:
 # --- model and simulation settings -----------------------------------------
 
 
-def _model_keys(engine_type: str) -> dict[str, str]:
+def model_keys(engine_type: str) -> dict[str, str]:
     agent_keys = {
         field: keys[0] for field, (keys, _) in PER_AGENT_FIELDS.get(engine_type, {}).items()
     }
@@ -150,7 +150,7 @@ def _model_keys(engine_type: str) -> dict[str, str]:
 
 def model_section(engine_type: str, name: str) -> str | None:
     """The ``model`` section a v3 parameter name belongs to, or None if unknown."""
-    if name in PER_AGENT_FIELDS.get(engine_type, {}) or name in _PROFILE_FIELDS:
+    if name in PER_AGENT_FIELDS.get(engine_type, {}) or name in PROFILE_FIELDS:
         return "agent_defaults"
     if name in _MODEL_LEVEL_KEYS.get(engine_type, {}):
         return "parameters"
@@ -160,12 +160,12 @@ def model_section(engine_type: str, name: str) -> str | None:
 def _translate_model(data: dict) -> dict[str, Any]:
     model = data["model"]
     engine_type = ENGINE_MODEL_NAMES[model["type"]]
-    known = _model_keys(engine_type)
+    known = model_keys(engine_type)
     params: dict[str, Any] = {}
     for section in ("parameters", "agent_defaults"):
         for name, value in model.get(section, {}).items():
             _check_model_section(model["type"], engine_type, section, name)
-            if name in _PROFILE_FIELDS:
+            if name in PROFILE_FIELDS:
                 continue
             params[known[name]] = value
     return {"model_type": engine_type, **params}
@@ -253,6 +253,11 @@ def _translate_zones(data: dict, region: Polygon, ids: Ids) -> dict[str, dict]:
 # --- routes ----------------------------------------------------------------
 
 
+def _check_has_exit(data: dict) -> None:
+    if not data.get("exits"):
+        raise _fail("exits", f"a scenario without an exit is {_NOT_YET}")
+
+
 def _check_routes_end_in_exits(data: dict) -> None:
     exits = data.get("exits", {})
     for name, route in data.get("routes", {}).items():
@@ -292,7 +297,7 @@ def _translate_profiles(data: dict, ids: Ids) -> dict[str, dict]:
     profiles = {}
     for name, profile in data.get("agent_profiles", {}).items():
         for field in profile:
-            if field not in _PROFILE_FIELDS:
+            if field not in PROFILE_FIELDS:
                 raise _fail(
                     f"agent_profiles.{name}.{field}", f"per-profile model fields are {_NOT_YET}"
                 )
@@ -309,7 +314,7 @@ def _complete_profile(name: str, profile: dict, model: dict) -> dict:
     """The profile with radius and desired speed; gaps come from agent_defaults."""
     defaults = model.get("agent_defaults", {})
     complete = {}
-    for field in _PROFILE_FIELDS:
+    for field in PROFILE_FIELDS:
         if field in profile:
             complete[field] = _distribution(profile[field])
         elif field in defaults:
@@ -403,7 +408,7 @@ def _start_area_params(
         params["population_mix"] = _translate_mix(path, area["profiles"], ids)
     else:
         # Without profiles the engine reads radius and speed from the area.
-        params.update({field: defaults[field] for field in _PROFILE_FIELDS if field in defaults})
+        params.update({field: defaults[field] for field in PROFILE_FIELDS if field in defaults})
     return params
 
 
@@ -433,6 +438,7 @@ def to_engine_input(data: dict) -> tuple[dict, str]:
     """Return the engine's input dictionary and the walkable area as WKT."""
     validate(data)
     _check_single_region(data)
+    _check_has_exit(data)
     _check_routes_end_in_exits(data)
     _check_routes_visit_targets_once(data)
     region = _region_polygon(data)

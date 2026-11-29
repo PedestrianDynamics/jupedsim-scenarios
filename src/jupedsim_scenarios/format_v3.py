@@ -335,7 +335,7 @@ def _check_window(value: Any, path: str) -> None:
         raise _fail(path, "end must be greater than start")
 
 
-def _check_arrivals(value: Any, path: str, max_time: float) -> None:
+def check_arrivals(value: Any, path: str, max_time: float) -> None:
     windows = _array(value, path)
     for i, window in enumerate(windows):
         _check_window(window, f"{path}[{i}]")
@@ -386,7 +386,7 @@ def _check_start_area(value: Any, path: str, max_time: float) -> None:
     if "initial" in area:
         _check_initial(area["initial"], _join(path, "initial"))
     if "arrivals" in area:
-        _check_arrivals(area["arrivals"], _join(path, "arrivals"), max_time)
+        check_arrivals(area["arrivals"], _join(path, "arrivals"), max_time)
     if "premovement" in area:
         _check_premovement(area["premovement"], _join(path, "premovement"))
     if "initial" not in area and "arrivals" not in area:

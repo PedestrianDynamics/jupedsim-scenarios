@@ -377,6 +377,28 @@ def test_touching_areas_are_merged_into_one_polygon():
     assert merged.equals(Polygon([[18, 2], [20, 2], [20, 3], [18, 3]]))
 
 
+@pytest.mark.parametrize("routed", [False, True], ids=["unrouted", "closed_route"])
+def test_scenario_without_an_exit_is_not_supported_yet(routed):
+    data = corridor(routes={"r": {"targets": ["desk"]}})
+    data.pop("exits")
+    if not routed:
+        data.pop("routes")
+        data["start_areas"]["hall"].pop("routes")
+    with pytest.raises(
+        ScenarioFormatError, match="a scenario without an exit is not supported yet"
+    ) as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == "exits"
+
+
+def test_too_many_agents_name_the_start_area():
+    pytest.importorskip("jupedsim")
+    data = read_valid("waiting_corridor")
+    data["start_areas"]["hall"]["initial"] = {"number": 500}
+    with pytest.raises(Exception, match="Start area 'hall': requested 500 agents"):
+        run_scenario(Scenario(raw=data), seed=1)
+
+
 def test_closed_route_is_rejected():
     data = corridor(routes={"r": {"targets": ["desk"]}})
     with pytest.raises(

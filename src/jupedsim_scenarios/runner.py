@@ -1,17 +1,11 @@
-"""High-level helpers for loading and running JuPedSim scenario files (format v3).
+"""Load, edit and run scenario files of format v3.
 
-A thin scenario layer on top of the simulation primitives in
-`utils.simulation_init` and `shared.direct_steering_runtime`. Used by the
-trajectory regression test and the `scripts/run_scenario.py` CLI; the
-web runtime itself goes through `services.simulation_service`.
-
-This module replaced the previous `backend/core/scenario.py` mirror — see
-the chore/drop-core-mirror PR. The longer-term plan is to migrate to
-`jupedsim.internal.scenarios` (jupedsim PR #1565) once it lands upstream.
+``Scenario`` holds the v3 document; ``ScenarioRunner`` translates it with
+``engine_input`` and steps it on the primitives of ``simulation_init``.
 
 Usage::
 
-    from scenarios import load_scenario, run_scenario
+    from jupedsim_scenarios import load_scenario, run_scenario
 
     scenario = load_scenario("scenario.zip")
     print(scenario.summary())
@@ -60,14 +54,14 @@ from .direct_steering_runtime import (
     update_checkpoint_speed,
 )
 from .engine_input import (
-    _PROFILE_FIELDS,
     ENGINE_MODEL_NAMES,
-    _model_keys,
+    PROFILE_FIELDS,
     engine_ids,
+    model_keys,
     model_section,
     to_engine_input,
 )
-from .format_v3 import MAX_SEED, MODEL_TYPES, SAMPLED_DISTRIBUTIONS, _check_arrivals, validate
+from .format_v3 import MAX_SEED, MODEL_TYPES, SAMPLED_DISTRIBUTIONS, check_arrivals, validate
 from .population import PopulationMixError
 from .simulation_init import (
     _find_nearest_exit,
@@ -1055,7 +1049,7 @@ class Scenario:
         area_id = self._resolve_start_area_id(start_area_id)
         if not isinstance(windows, list) or not windows:
             raise ValueError("windows must be a non-empty list of arrival windows")
-        _check_arrivals(windows, f"start_areas.{area_id}.arrivals", self.max_simulation_time)
+        check_arrivals(windows, f"start_areas.{area_id}.arrivals", self.max_simulation_time)
         ordered = sorted(copy.deepcopy(windows), key=lambda w: (w["start"], w["end"]))
         self.start_areas[area_id]["arrivals"] = ordered
 
@@ -1068,7 +1062,7 @@ class Scenario:
         ``CollisionFreeSpeedModelTordeux2016``) to ``model.parameters``.
         """
         engine_type = ENGINE_MODEL_NAMES[self.model_type]
-        _reject_unknown_kwargs("set_model_params", kwargs, frozenset(_model_keys(engine_type)))
+        _reject_unknown_kwargs("set_model_params", kwargs, frozenset(model_keys(engine_type)))
         for key, value in kwargs.items():
             if not _is_number(value) or value < 0:
                 raise ValueError(f"model parameter {key!r} must be a non-negative number, got {value!r}")
@@ -1127,7 +1121,7 @@ class Scenario:
         self._apply_profile_kwargs(area_id, kwargs)
 
     def _apply_profile_kwargs(self, area_id: str, kwargs: dict[str, Any]) -> None:
-        named = [f for f in _PROFILE_FIELDS if any(key.startswith(f) for key in kwargs)]
+        named = [f for f in PROFILE_FIELDS if any(key.startswith(f) for key in kwargs)]
         if not named:
             return
         profile = self._own_profile(area_id)

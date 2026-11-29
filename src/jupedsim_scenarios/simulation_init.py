@@ -618,7 +618,7 @@ def _require_static_capacity(dist_id, spawn_area, params, requested_count):
     if requested_count <= max_capacity:
         return
     raise ValueError(
-        f"Distribution '{dist_id}': requested {requested_count} agents "
+        f"Start area '{dist_id}': requested {requested_count} agents "
         f"but area can hold at most ~{max_capacity}. "
         f"Reduce the number of agents or enlarge the distribution area."
     )
@@ -704,7 +704,7 @@ def _require_strict_spacing(dist_id, windows: list[dict], area_strict: bool, dt:
         spacing = (window["flow_end_time"] - window["flow_start_time"]) / window["number"]
         if spacing < dt:
             raise ValueError(
-                f"Distribution '{dist_id}': strict window "
+                f"Start area '{dist_id}': strict window "
                 f"[{window['flow_start_time']}, {window['flow_end_time']}) spaces its "
                 f"{window['number']} arrivals {spacing:.4g}s apart, below the time step "
                 f"dt={dt}s; at most one agent is created per step. Reduce the number "

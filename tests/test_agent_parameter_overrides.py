@@ -13,7 +13,6 @@ from jupedsim_scenarios.agent_parameters import (  # noqa: E402
     OVERRIDES_KEY,
     PER_AGENT_FIELDS,
     active_overrides,
-    settings_key_fields,
 )
 from jupedsim_scenarios.simulation_init import create_agent_state  # noqa: E402
 
@@ -140,13 +139,3 @@ def test_active_overrides_absent_is_empty():
     assert active_overrides(
         {OVERRIDES_KEY: {"SocialForceModel": {"mass": 70.0}}}, "SocialForceModel"
     ) == {"mass": 70.0}
-
-
-def test_settings_key_fields():
-    keys = settings_key_fields("AnticipationVelocityModel")
-    assert keys["T"] == "anticipation_time"
-    assert keys["anticipation_time"] == "anticipation_time"
-    assert keys["s0"] == "reaction_time"
-    assert keys["avm_time_gap"] == "time_gap"
-    assert settings_key_fields("SocialForceModel")["agent_strength"] == "agent_scale"
-    assert settings_key_fields("WarpDriverModel") == {}

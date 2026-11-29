@@ -17,12 +17,12 @@ pytest.importorskip("jupedsim")
 from format_helpers import bare_document
 
 from jupedsim_scenarios import Scenario, run_scenario
-from jupedsim_scenarios.engine_input import ENGINE_MODEL_NAMES, _model_keys, to_engine_input
+from jupedsim_scenarios.engine_input import ENGINE_MODEL_NAMES, model_keys, to_engine_input
 from jupedsim_scenarios.runner import _MODEL_BUILDERS, _build_model
 
 # Every engine settings key the translation can write, for any model.
 _FULL_PARAMS = {
-    key: 0.5 for engine in ENGINE_MODEL_NAMES.values() for key in _model_keys(engine).values()
+    key: 0.5 for engine in ENGINE_MODEL_NAMES.values() for key in model_keys(engine).values()
 }
 
 

@@ -153,15 +153,6 @@ def active_overrides(params: dict, model_type: str) -> dict[str, float]:
     return dict(overrides.get(model_type) or {})
 
 
-def settings_key_fields(model_type: str) -> dict[str, str]:
-    """Map each settings key of ``model_type`` to the field it sets."""
-    return {
-        key: field
-        for field, (keys, _fallback) in PER_AGENT_FIELDS.get(model_type, {}).items()
-        for key in keys
-    }
-
-
 # Fields no override may set, for any model.
 _EXCLUDED_FIELDS = ("radius", "desired_speed")
 
@@ -193,15 +184,6 @@ def _area_params(entry: dict) -> dict:
     if isinstance(params, str):
         params = json.loads(params)
     return params
-
-
-def overriding_area_labels(distributions, model_type: str, field: str) -> list[str]:
-    """Labels of the spawn areas whose ``model_type`` overrides set ``field``."""
-    return [
-        _area_label(key, entry)
-        for key, entry in distributions.items()
-        if field in active_overrides(_area_params(entry), model_type)
-    ]
 
 
 def precedence_warning(settings_key: str, field: str, labels: list[str]) -> str:
