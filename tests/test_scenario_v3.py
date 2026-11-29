@@ -176,6 +176,38 @@ def test_gaussian_without_std_keeps_the_document_valid(corridor_v3):
     validate(corridor_v3.raw)
 
 
+def _engine_profile(scenario, area_id):
+    from jupedsim_scenarios.engine_input import engine_ids
+
+    engine, _ = to_engine_input(scenario.raw)
+    (item,) = engine["distributions"][engine_ids(scenario.raw)["start_areas", area_id]][
+        "parameters"
+    ]["population_mix"]
+    return engine["population_profiles"][item["profile"]]
+
+
+def test_set_agent_params_writes_only_the_named_field(corridor_v3):
+    corridor_v3.raw["model"]["agent_defaults"] = {"desired_speed": 1.3}
+    corridor_v3.set_agent_params("hall", radius=0.25)
+    (profile,) = corridor_v3.raw["agent_profiles"].values()
+    assert profile == {"radius": {"distribution": "constant", "mean": 0.25}}
+    corridor_v3.raw["model"]["agent_defaults"]["desired_speed"] = 1.1
+    assert _engine_profile(corridor_v3, "hall")["desired_speed"]["mean"] == 1.1
+
+
+def test_set_agent_params_keeps_the_fallback_without_an_agent_default(corridor_v3):
+    corridor_v3.set_agent_params("hall", radius=0.25)
+    (profile,) = corridor_v3.raw["agent_profiles"].values()
+    assert profile["desired_speed"] == {"distribution": "constant", "mean": 1.2}
+    assert _engine_profile(corridor_v3, "hall")["radius"]["mean"] == 0.25
+
+
+def test_set_agent_params_without_arguments_changes_nothing(corridor_v3):
+    before = copy.deepcopy(corridor_v3.raw)
+    corridor_v3.set_agent_params("hall")
+    assert corridor_v3.raw == before
+
+
 def test_set_agent_params_copies_a_shared_profile():
     data = read_valid("waiting_corridor")
     data["agent_profiles"] = {"adult": {"radius": {"distribution": "constant", "mean": 0.2}}}
@@ -193,15 +225,13 @@ def test_set_agent_params_copies_a_shared_profile():
     validate(scenario.raw)
 
 
-def test_set_agent_params_creates_a_profile_from_the_agent_defaults(corridor_v3):
+def test_set_agent_params_creates_a_profile_that_follows_the_agent_defaults(corridor_v3):
     corridor_v3.raw["model"]["agent_defaults"] = {"radius": 0.25, "desired_speed": 1.1}
     corridor_v3.set_agent_params("hall", desired_speed=0.9)
     profile = corridor_v3.raw["agent_profiles"]["hall"]
-    assert profile == {
-        "radius": {"distribution": "constant", "mean": 0.25},
-        "desired_speed": {"distribution": "constant", "mean": 0.9},
-    }
+    assert profile == {"desired_speed": {"distribution": "constant", "mean": 0.9}}
     assert corridor_v3.start_areas["hall"]["profiles"] == [{"profile": "hall", "share": 1.0}]
+    assert _engine_profile(corridor_v3, "hall")["radius"]["mean"] == 0.25
 
 
 def test_scale_agents_scales_initial_and_windows(two_windows_scenario):

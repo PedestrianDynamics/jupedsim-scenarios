@@ -1118,11 +1118,12 @@ class Scenario:
         self._apply_profile_kwargs(area_id, kwargs)
 
     def _apply_profile_kwargs(self, area_id: str, kwargs: dict[str, Any]) -> None:
+        named = [f for f in _PROFILE_FIELDS if any(key.startswith(f) for key in kwargs)]
+        if not named:
+            return
         profile = self._own_profile(area_id)
         defaults = self._default_profile()
-        for field_name in _PROFILE_FIELDS:
-            if not any(key.startswith(field_name) for key in kwargs):
-                continue
+        for field_name in named:
             current = profile.get(field_name, defaults[field_name])
             profile[field_name] = _sampled_value(current, kwargs, field_name)
 
@@ -1138,7 +1139,7 @@ class Scenario:
                 "profiles; edit raw['agent_profiles'] to change them"
             )
         profiles = self.raw.setdefault("agent_profiles", {})
-        current = profiles[items[0]["profile"]] if items else self._default_profile()
+        current = profiles[items[0]["profile"]] if items else self._fallback_profile()
         if items and not self._profile_shared(items[0]["profile"], area_id):
             return current
         profile_id = self._free_profile_id(area_id)
@@ -1164,6 +1165,16 @@ class Scenario:
                 "mean": defaults.get("desired_speed", _ENGINE_DESIRED_SPEED),
             },
         }
+
+    def _fallback_profile(self) -> dict:
+        """The engine fallbacks an area without a profile uses beyond ``agent_defaults``.
+
+        A profile leaves out what ``agent_defaults`` holds, so later changes
+        there still apply; the fallbacks are written because a profile
+        field missing from both is rejected.
+        """
+        defaults = self.raw["model"].get("agent_defaults", {})
+        return {k: v for k, v in self._default_profile().items() if k not in defaults}
 
     def _free_profile_id(self, area_id: str) -> str:
         profiles = self.raw.get("agent_profiles", {})
