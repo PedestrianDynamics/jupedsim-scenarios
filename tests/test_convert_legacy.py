@@ -480,8 +480,11 @@ EXPECTED = json.loads((GOLDEN / "expected.json").read_text())
 sys.path.insert(0, str(GOLDEN))
 from hash_trajectory import hash_trajectory  # noqa: E402
 
+# Golden fixtures written in format v3 have no old source to convert.
+CONVERTED_GOLDEN = sorted(name for name in EXPECTED if name != "two_windows_initial")
 
-@pytest.mark.parametrize("name", sorted(EXPECTED))
+
+@pytest.mark.parametrize("name", CONVERTED_GOLDEN)
 def test_converted_golden_fixture_reproduces_its_run(name, tmp_path):
     """Each run is a fresh process, as in test_golden_run.
 

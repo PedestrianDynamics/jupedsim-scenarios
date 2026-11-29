@@ -48,6 +48,12 @@
     "seed": 42,
     "time_to_all_arrived": 15.23
   },
+  "two_windows_initial": {
+    "dt": 0.01,
+    "hash": "68e84a6c2fcf8743483a29e89e68a2d4f8abf268f63fc8cd3bb9375a82913c06",
+    "seed": 42,
+    "time_to_all_arrived": 83.6
+  },
   "warpdrivermodel": {
     "dt": 0.05,
     "hash": "13d4562483e59fa5c0d1c0a104f708160bf8c21e602ce0ab55c787618f0457d4",
