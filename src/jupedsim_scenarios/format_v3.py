@@ -420,6 +420,24 @@ def _region_polygon(region: dict) -> Polygon:
     return Polygon(region["boundary"], region.get("holes", []))
 
 
+def connector_polygon(connector: dict) -> Polygon:
+    """Horizontal projection of a connector: the quadrilateral spanned by its two edges."""
+    first, second = connector["from_edge"], connector["to_edge"]
+    crossed = Polygon([*first, *reversed(second)])
+    if crossed.is_valid:
+        return crossed
+    return Polygon([*first, *second])
+
+
+def region_polygons(data: dict) -> dict[str, Polygon]:
+    """Polygon of every region, and the projection of every connector, by id."""
+    geometry = data["geometry"]
+    polygons = {r["id"]: _region_polygon(r) for r in geometry["regions"]}
+    for connector in geometry.get("connectors", []):
+        polygons[connector["id"]] = connector_polygon(connector)
+    return polygons
+
+
 def _check_unique(ids: list[tuple[str, str]], what: str) -> None:
     seen: set[str] = set()
     for path, ident in ids:
@@ -453,10 +471,7 @@ def _check_connections(data: dict, floors: dict) -> None:
 
 
 def _check_inside(boundary: list, region_id: str, floors: dict, path: str) -> None:
-    """Valid polygon without holes that overlaps its region.
-
-    Connectors have no polygon of their own, so their areas are not tested.
-    """
+    """Valid polygon without holes that overlaps its region or connector projection."""
     polygon = Polygon(boundary)
     if not polygon.is_valid or polygon.area == 0:
         raise _fail(path, "must be a valid polygon")
@@ -507,9 +522,9 @@ def _check_route_targets(data: dict) -> None:
 def _check_references(data: dict) -> None:
     geometry = data["geometry"]
     floors = {r["id"]: _region_polygon(r) for r in geometry["regions"]}
-    regions = set(floors) | {c["id"] for c in geometry.get("connectors", [])}
+    projections = region_polygons(data)
     _check_connections(data, floors)
-    _check_placements(data, regions, floors)
+    _check_placements(data, set(projections), projections)
     _check_start_area_references(data)
     _check_route_targets(data)
 

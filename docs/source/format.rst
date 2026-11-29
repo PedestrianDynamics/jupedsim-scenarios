@@ -503,8 +503,9 @@ Regions of areas
 Every area in the file names its region: exit and waypoint areas,
 start areas and zones. Coordinates are ``x`` and ``y`` in that region;
 the height follows from the region, so ``z`` is never stored. An area
-on a floor must overlap its region; an area on a connector is not
-checked.
+must overlap its region; for a connector, it must overlap the
+connector's horizontal projection, the quadrilateral between its two
+edges.
 
 Arrival windows
 ---------------
