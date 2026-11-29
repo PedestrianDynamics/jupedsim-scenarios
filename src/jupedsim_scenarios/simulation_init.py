@@ -29,6 +29,7 @@ from .population import (
     attach_population_groups,
     validate_population,
 )
+from .premovement import sample_with_presets
 
 logger = logging.getLogger(__name__)
 
@@ -1507,37 +1508,23 @@ def _initialize_with_fallback(
         agent_premovement_times = None
         if use_premovement:
             has_premovement = True
-            # Premovement support lives in an external utils package not vendored
-            # here; importing lazily keeps the default path dependency-free.
-            from utils.premovement_distributions import (  # type: ignore[import-not-found]
-                PREMOVEMENT_PRESETS,
-                create_premovement_distribution,
-            )
-
             dist_type = spawn_data["params"].get("premovement_distribution", "gamma")
             param_a = spawn_data["params"].get("premovement_param_a")
             param_b = spawn_data["params"].get("premovement_param_b")
             premovement_seed = spawn_data["params"].get("premovement_seed")
-
-            # Use custom parameters if provided, otherwise use presets
-            if param_a is not None and param_b is not None:
-                dist_params = {"a": param_a, "b": param_b}
-            else:
-                dist_params = PREMOVEMENT_PRESETS.get(
-                    dist_type, PREMOVEMENT_PRESETS["gamma"]
-                )
 
             # Use distribution-specific seed or global seed
             if premovement_seed is None:
                 premovement_seed = seed + spawn_data["index"] + 1000
 
             logger.info(
-                f"Generating premovement times: {dist_type} with params {dist_params}, seed={premovement_seed}"
+                f"Generating premovement times: {dist_type} with params a={param_a}, b={param_b}, seed={premovement_seed}"
             )
-            distribution = create_premovement_distribution(
-                dist_type, dist_params, premovement_seed
+            agent_premovement_times = np.asarray(
+                sample_with_presets(
+                    dist_type, param_a, param_b, len(positions), premovement_seed
+                )
             )
-            agent_premovement_times = distribution.sample(len(positions))
 
             logger.info(
                 f"Premovement times stats - Min: {agent_premovement_times.min():.2f}s, "
@@ -2244,35 +2231,23 @@ def _add_agents(
             agent_premovement_times = None
             if use_premovement:
                 has_premovement = True
-                from utils.premovement_distributions import (  # type: ignore[import-not-found]
-                    PREMOVEMENT_PRESETS,
-                    create_premovement_distribution,
-                )
-
                 dist_type = params.get("premovement_distribution", "gamma")
                 param_a = params.get("premovement_param_a")
                 param_b = params.get("premovement_param_b")
                 premovement_seed = params.get("premovement_seed")
-
-                # Use custom parameters if provided, otherwise use presets
-                if param_a is not None and param_b is not None:
-                    dist_params = {"a": param_a, "b": param_b}
-                else:
-                    dist_params = PREMOVEMENT_PRESETS.get(
-                        dist_type, PREMOVEMENT_PRESETS["gamma"]
-                    )
 
                 # Use distribution-specific seed or global seed
                 if premovement_seed is None:
                     premovement_seed = seed + 1000
 
                 logger.info(
-                    f"Generating premovement times for {dist_key}: {dist_type} with params {dist_params}, seed={premovement_seed}"
+                    f"Generating premovement times for {dist_key}: {dist_type} with params a={param_a}, b={param_b}, seed={premovement_seed}"
                 )
-                distribution = create_premovement_distribution(
-                    dist_type, dist_params, premovement_seed
+                agent_premovement_times = np.asarray(
+                    sample_with_presets(
+                        dist_type, param_a, param_b, len(positions), premovement_seed
+                    )
                 )
-                agent_premovement_times = distribution.sample(len(positions))
 
                 logger.info(
                     f"Premovement times stats - Min: {agent_premovement_times.min():.2f}s, "
