@@ -32,6 +32,7 @@ dev = [
     "ruff>=0.5",
     "mypy>=1.11",
     "nbmake>=1.5",
+    "jsonschema>=4.20",
     # tests cover trajectory_dataframe() and SweepResult.to_dataframe()
     "pandas>=2.0",
 ]
@@ -51,7 +52,7 @@ Issues = "https://github.com/PedestrianDynamics/jupedsim-scenarios/issues"
 where = ["src"]
 
 [tool.setuptools.package-data]
-jupedsim_scenarios = ["py.typed", "assets/*.json"]
+jupedsim_scenarios = ["py.typed", "assets/*.json", "schema/*.json"]
 
 [tool.ruff]
 line-length = 100

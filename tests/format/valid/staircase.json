@@ -1,0 +1,331 @@
+{
+  "format_version": 3,
+  "geometry": {
+    "regions": [
+      {
+        "id": "ground",
+        "height": 0.0,
+        "boundary": [
+          [
+            0,
+            0
+          ],
+          [
+            20,
+            0
+          ],
+          [
+            20,
+            20
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "holes": [
+          [
+            [
+              8,
+              6
+            ],
+            [
+              14,
+              6
+            ],
+            [
+              14,
+              12
+            ],
+            [
+              8,
+              12
+            ],
+            [
+              8,
+              9
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "upper",
+        "height": 3.0,
+        "boundary": [
+          [
+            0,
+            0
+          ],
+          [
+            20,
+            0
+          ],
+          [
+            20,
+            20
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "holes": [
+          [
+            [
+              8,
+              6
+            ],
+            [
+              14,
+              6
+            ],
+            [
+              14,
+              12
+            ],
+            [
+              8,
+              12
+            ],
+            [
+              8,
+              9
+            ]
+          ]
+        ]
+      },
+      {
+        "id": "landing",
+        "height": 1.5,
+        "boundary": [
+          [
+            13,
+            6
+          ],
+          [
+            14,
+            6
+          ],
+          [
+            14,
+            12
+          ],
+          [
+            13,
+            12
+          ],
+          [
+            13,
+            9
+          ]
+        ],
+        "holes": []
+      }
+    ],
+    "connectors": [
+      {
+        "id": "stair_lower",
+        "from": "ground",
+        "from_edge": [
+          [
+            8,
+            6
+          ],
+          [
+            8,
+            9
+          ]
+        ],
+        "to": "landing",
+        "to_edge": [
+          [
+            13,
+            6
+          ],
+          [
+            13,
+            9
+          ]
+        ]
+      },
+      {
+        "id": "stair_upper",
+        "from": "landing",
+        "from_edge": [
+          [
+            13,
+            9
+          ],
+          [
+            13,
+            12
+          ]
+        ],
+        "to": "upper",
+        "to_edge": [
+          [
+            8,
+            9
+          ],
+          [
+            8,
+            12
+          ]
+        ]
+      }
+    ]
+  },
+  "simulation": {
+    "seed": 42,
+    "dt": 0.01,
+    "max_time": 300.0
+  },
+  "model": {
+    "type": "CollisionFreeSpeedModel",
+    "parameters": {},
+    "agent_defaults": {
+      "time_gap": 1.0
+    }
+  },
+  "agent_profiles": {
+    "adult": {
+      "radius": {
+        "distribution": "constant",
+        "mean": 0.2
+      },
+      "desired_speed": {
+        "distribution": "gaussian",
+        "mean": 1.34,
+        "std": 0.26
+      }
+    }
+  },
+  "exits": {
+    "street": {
+      "areas": [
+        {
+          "region": "ground",
+          "boundary": [
+            [
+              0,
+              9
+            ],
+            [
+              1,
+              9
+            ],
+            [
+              1,
+              11
+            ],
+            [
+              0,
+              11
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "waypoints": {
+    "desk": {
+      "areas": [
+        {
+          "region": "upper",
+          "boundary": [
+            [
+              16,
+              9
+            ],
+            [
+              18,
+              9
+            ],
+            [
+              18,
+              11
+            ],
+            [
+              16,
+              11
+            ]
+          ]
+        }
+      ],
+      "waiting_time": {
+        "distribution": "constant",
+        "mean": 5.0
+      }
+    }
+  },
+  "zones": {
+    "slow_on_stair": {
+      "region": "stair_lower",
+      "speed_factor": 0.6
+    }
+  },
+  "start_areas": {
+    "office": {
+      "region": "upper",
+      "boundary": [
+        [
+          1,
+          14
+        ],
+        [
+          6,
+          14
+        ],
+        [
+          6,
+          19
+        ],
+        [
+          1,
+          19
+        ]
+      ],
+      "profiles": [
+        {
+          "profile": "adult",
+          "share": 1.0
+        }
+      ],
+      "initial": {
+        "number": 50
+      },
+      "arrivals": [
+        {
+          "start": 0.0,
+          "end": 30.0,
+          "number": 15
+        },
+        {
+          "start": 90.0,
+          "end": 120.0,
+          "number": 15
+        }
+      ],
+      "premovement": {
+        "distribution": "gamma",
+        "a": 2.0,
+        "b": 15.0
+      },
+      "routes": [
+        {
+          "route": "via_desk",
+          "weight": 1.0
+        }
+      ]
+    }
+  },
+  "routes": {
+    "via_desk": {
+      "targets": [
+        "desk",
+        "street"
+      ]
+    }
+  },
+  "editor": {}
+}
