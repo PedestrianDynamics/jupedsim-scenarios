@@ -183,14 +183,14 @@ def test_exit_area_on_each_floor_takes_agents_of_that_floor():
     assert all(exit_area.contains(Point(x, y)) for x, y in zip(last["x"], last["y"], strict=True))
 
 
-def _add_arrivals(data):
-    data["start_areas"]["crowd"]["arrivals"] = [{"start": 0.0, "end": 10.0, "number": 5}]
+def _open_route(data):
+    data["routes"]["direct"]["targets"] = ["north"]
 
 
 @pytest.mark.parametrize(
     ("element", "feature", "change"),
     [
-        ("start_areas.crowd", "arrivals", _add_arrivals),
+        ("routes.direct", "a route that does not end in an exit", _open_route),
     ],
 )
 def test_each_unsupported_feature_names_itself_and_the_element(element, feature, change):

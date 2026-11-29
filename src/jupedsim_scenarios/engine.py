@@ -14,7 +14,9 @@ the exit instead would make the spacing of removals depend on how far the
 crowd has pushed a queued agent out of the area.
 
 Speed zones and pre-movement set the agents' desired speed (see
-:mod:`jupedsim_scenarios.speed`).
+:mod:`jupedsim_scenarios.speed`). Start areas draw and place their agents
+(see :mod:`jupedsim_scenarios.agents`); arrivals are created when due (see
+:mod:`jupedsim_scenarios.arrivals`).
 
 Agents get run-local ids 1, 2, 3, ... in creation order; JuPedSim's ids
 count per process and are kept only in :attr:`Engine.agent_ids`.
@@ -23,29 +25,21 @@ count per process and are kept only in :attr:`Engine.agent_ids`.
 from __future__ import annotations
 
 import random
-import zlib
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any
 
 import jupedsim as jps
-import numpy as np
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
+from .agents import StartArea, check_profile_fields, initial_number, stream_seed
+from .arrivals import Arrivals
 from .behaviours import Holds
-from .engine_input import PROFILE_FIELDS, _complete_profile, _percentages, _translate_model
+from .engine_input import _translate_model
 from .format_v3 import ScenarioFormatError, validate
-from .geometry import area_of, build_geometry
-from .population import GROUPS_KEY, resolve_groups
-from .premovement import sample_premovement
+from .geometry import build_geometry
 from .runner import _build_model
-from .simulation_init import (
-    _distribute_positions_by_number,
-    _get_max_agent_radius,
-    _sample_agent_values_with_profiles,
-    create_agent_state,
-)
 from .speed import Speeds
 
 _NOT_YET = "not supported yet"
@@ -53,19 +47,6 @@ _NOT_YET = "not supported yet"
 
 def _unsupported(path: str, feature: str) -> NotImplementedError:
     return NotImplementedError(f"{path}: {feature} {_NOT_YET}")
-
-
-def _reject_start_area_features(data: dict) -> None:
-    for name, area in data["start_areas"].items():
-        if "arrivals" in area:
-            raise _unsupported(f"start_areas.{name}", "arrivals are")
-
-
-def _reject_profile_fields(data: dict) -> None:
-    for name, profile in data.get("agent_profiles", {}).items():
-        extra = [field for field in profile if field not in PROFILE_FIELDS]
-        if extra:
-            raise _unsupported(f"agent_profiles.{name}.{extra[0]}", "a per-profile model field is")
 
 
 def _reject_open_ends(data: dict) -> None:
@@ -79,49 +60,7 @@ def _reject_open_ends(data: dict) -> None:
 
 def _reject_unsupported(data: dict) -> None:
     """Raise for features the engine does not run yet, naming the element."""
-    _reject_start_area_features(data)
-    _reject_profile_fields(data)
     _reject_open_ends(data)
-
-
-def _stream_seed(seed: int, area_id: str, purpose: str) -> int:
-    """Seed of one random stream of a start area, independent of the others."""
-    return (seed + zlib.crc32(f"{area_id}:{purpose}".encode())) % (2**31)
-
-
-def _sampling_params(data: dict, area_id: str, area: dict) -> dict:
-    """Radius and speed parameters of a start area, as the sampling helpers read them."""
-    model = data["model"]
-    if "profiles" not in area:
-        defaults = model.get("agent_defaults", {})
-        return {field: defaults[field] for field in PROFILE_FIELDS if field in defaults}
-    items = area["profiles"]
-    shares = _percentages([item["share"] for item in items])
-    for i, share in enumerate(shares):
-        if share < 1:
-            raise ScenarioFormatError(
-                f"start_areas.{area_id}.profiles[{i}].share", "must come to at least 1 %"
-            )
-    profiles = {
-        item["profile"]: _complete_profile(
-            item["profile"], data["agent_profiles"][item["profile"]], model
-        )
-        for item in items
-    }
-    mix = [{"profile": item["profile"], "share": s} for item, s in zip(items, shares, strict=True)]
-    return {GROUPS_KEY: resolve_groups(mix, profiles)}
-
-
-def _initial_number(data: dict, area_id: str, area: dict) -> int:
-    initial = area["initial"]
-    if "number" in initial:
-        return int(initial["number"])
-    number = round(initial["density"] * area_of(data, area["region"], area["boundary"]))
-    if number == 0:
-        raise ScenarioFormatError(
-            f"start_areas.{area_id}.initial.density", "gives no agents for this start area"
-        )
-    return number
 
 
 @dataclass
@@ -144,6 +83,7 @@ class Engine:
     def __init__(self, data: dict, *, seed: int | None, dt: float | None, writer) -> None:
         validate(data)
         _reject_unsupported(data)
+        check_profile_fields(data)
         self._data = data
         self.seed: int = seed if seed is not None else int(data["simulation"]["seed"])
         self._max_time = float(data["simulation"]["max_time"])
@@ -176,8 +116,10 @@ class Engine:
         self.exits_taken: dict[int, str | None] = {}
         self._evacuated = 0
         self._declared = 0
-        for area_id, area in data["start_areas"].items():
-            self._create_initial(area_id, area)
+        self._arrivals = Arrivals(data, float(self.simulation.delta_time()))
+        self._start_areas: dict[str, StartArea] = {}
+        for area_id in data["start_areas"]:
+            self._create_initial(area_id)
         self._handle_events()
 
     # -- set-up -------------------------------------------------------------
@@ -220,68 +162,80 @@ class Engine:
     def _route_to(self, target: jps.RouteTarget) -> jps.Route:
         return self.simulation.add_route([jps.FixedTransition(jps.AGENT_LOCATION, target)])
 
-    def _positions(self, area_id: str, area: dict, params: dict, number: int) -> list:
-        spawn_area = Polygon(area["boundary"]).intersection(self._built.polygon(area["region"]))
-        radius = _get_max_agent_radius(params)
-        try:
-            return _distribute_positions_by_number(
-                spawn_area,
-                number,
-                2 * radius,
-                radius,
-                _stream_seed(self.seed, area_id, "placement"),
-            )
-        except (ValueError, jps.SimulationError) as error:
-            raise ScenarioFormatError(f"start_areas.{area_id}", str(error)) from error
-
-    def _create_initial(self, area_id: str, area: dict) -> None:
-        number = _initial_number(self._data, area_id, area)
-        self._declared += number
-        params = _sampling_params(self._data, area_id, area)
-        positions = self._positions(area_id, area, params, number)
-        sample_rng = np.random.RandomState(_stream_seed(self.seed, area_id, "profiles"))
-        radii, speeds, _ = _sample_agent_values_with_profiles(params, number, sample_rng)
-        moves_at = self._premovement(area_id, area, number)
-        route_rng = random.Random(_stream_seed(self.seed, area_id, "routes"))
+    def _create_initial(self, area_id: str) -> None:
+        area = self._data["start_areas"][area_id]
+        number = initial_number(self._data, area_id, area)
+        arrivals = self._arrivals.number(area_id)
+        self._declared += number + arrivals
+        start = StartArea(self._data, area_id, self._built, self.seed, arrivals)
+        self._start_areas[area_id] = start
+        positions = start.initial_positions(number)
+        draws = start.initial_draws(number)
+        moves_at = start.initial_moves(number)
+        route_rng = random.Random(stream_seed(self.seed, area_id, "routes"))
         region = self._built.regions[area["region"]]
-        for (x, y), radius, speed, moves in zip(positions, radii, speeds, moves_at, strict=True):
+        for (x, y), draw, moves in zip(positions, draws, moves_at, strict=True):
             location = region.at(float(x), float(y))
-            state = create_agent_state(
-                self._model_type,
-                {"radius": float(radius), "v0": float(speed)},
-                self._model_params,
-            )
             targets = self._choose_targets(area, location, route_rng)
-            agent_id = self._add_agent(
-                f"start_areas.{area_id}", location, targets, state, float(radius)
-            )
-            self._speeds.add(agent_id, float(speed), moves)
+            state = start.state(draw, self._model_params)
+            try:
+                agent_id = self._add_agent(location, targets, state, draw.radius)
+            except jps.SimulationError as error:
+                raise ScenarioFormatError(f"start_areas.{area_id}", str(error)) from error
+            self._speeds.add(agent_id, draw.speed, moves)
 
-    def _premovement(self, area_id: str, area: dict, number: int) -> list[float | None]:
-        """When each agent of the area may start to move; ``None`` without pre-movement."""
-        spec = area.get("premovement")
-        if spec is None:
-            return [None] * number
-        seed = self.seed if spec.get("seed") is None else int(spec["seed"])
-        stream = _stream_seed(seed, area_id, "premovement:initial")
-        return list(sample_premovement(spec["distribution"], spec["a"], spec["b"], number, stream))
+    def _create_arrival(self, area_id: str, index: int, strict: bool) -> bool:
+        """Create arrival ``index`` of the start area if it has room for it now."""
+        area = self._data["start_areas"][area_id]
+        start = self._start_areas[area_id]
+        draw = start.arrival_draw(index)
+        route_rng = random.Random(stream_seed(self.seed, area_id, f"arrival-route:{index}"))
+        route = self._weighted_route(area, route_rng)
+        region = self._built.regions[area["region"]]
+
+        def add(position) -> int | None:
+            location = region.at(float(position[0]), float(position[1]))
+            targets = route or self._nearest_exit(location)
+            state = start.state(draw, self._model_params)
+            return self._try_add(area_id, location, targets, state, draw.radius)
+
+        agent_id = start.place(add, strict)
+        if agent_id is None:
+            return False
+        self._speeds.add(agent_id, draw.speed, start.arrival_moves(index, self.time))
+        return True
+
+    def _try_add(
+        self, area_id: str, location, targets: list[str], state, radius: float
+    ) -> int | None:
+        """Add an arrival; ``None`` if an agent or a wall is too close."""
+        try:
+            return self._add_agent(location, targets, state, radius)
+        except jps.SimulationError as error:
+            if "too close to" in str(error):
+                return None
+            raise ScenarioFormatError(f"start_areas.{area_id}.arrivals", str(error)) from error
 
     def _choose_targets(self, area: dict, location, rng: random.Random) -> list[str]:
         """The agent's route by weight, or the exit with the lowest travel time."""
-        if "routes" in area:
-            items = area["routes"]
-            chosen = rng.choices(items, weights=[item["weight"] for item in items])[0]
-            return list(self._data["routes"][chosen["route"]]["targets"])
+        return self._weighted_route(area, rng) or self._nearest_exit(location)
+
+    def _weighted_route(self, area: dict, rng: random.Random) -> list[str]:
+        """The targets of a route drawn by weight; empty for an area without routes."""
+        if "routes" not in area:
+            return []
+        items = area["routes"]
+        chosen = rng.choices(items, weights=[item["weight"] for item in items])[0]
+        return list(self._data["routes"][chosen["route"]]["targets"])
+
+    def _nearest_exit(self, location) -> list[str]:
         exits = list(self._data["exits"])
         travel = self.simulation.travel_time
         return [min(exits, key=lambda name: travel(self._targets[name], location))]
 
-    def _add_agent(self, path: str, location, targets: list[str], state, radius: float) -> int:
+    def _add_agent(self, location, targets: list[str], state, radius: float) -> int:
         """Add the agent; returns its JuPedSim id."""
-        try:
-            agent = self.simulation.add_agent(location, route=self._routes[targets[0]], state=state)
-        except jps.SimulationError as error:
-            raise ScenarioFormatError(path, str(error)) from error
+        agent = self.simulation.add_agent(location, route=self._routes[targets[0]], state=state)
         local_id = len(self.agent_ids) + 1
         self.agent_ids[agent.id] = local_id
         self._agents[agent.id] = _Agent(local_id, targets, radius)
@@ -290,7 +244,8 @@ class Engine:
     # -- stepping -----------------------------------------------------------
 
     def _handle_events(self) -> None:
-        """Count removals, act on arrivals, let held agents go on and set speeds."""
+        """Count removals, act on targets reached, let held agents go on, create
+        due arrivals and set speeds."""
         for removal in self.simulation.removed_agents():
             self._speeds.remove(removal.agent_id)
             agent = self._agents.pop(removal.agent_id)
@@ -301,6 +256,8 @@ class Engine:
             self._arrive(record)
         for agent_id in self._holds.released(self.time):
             self._release(agent_id)
+        if self.time < self._max_time:
+            self._arrivals.step(self.time, self._create_arrival)
         self._speeds.update(self.time)
 
     def _arrive(self, record) -> None:
@@ -365,8 +322,10 @@ class Engine:
 
     @property
     def finished(self) -> bool:
-        """True once no agent is left or ``max_time`` is reached."""
-        return self.simulation.agent_count() == 0 or self.time >= self._max_time
+        """True once ``max_time`` is reached, or no agent is left and none is to come."""
+        if self.time >= self._max_time:
+            return True
+        return self.simulation.agent_count() == 0 and self._arrivals.outstanding == 0
 
     def counts(self) -> dict[str, int]:
         created = len(self.agent_ids)
@@ -375,7 +334,7 @@ class Engine:
             "created": created,
             "evacuated": self._evacuated,
             "remaining": int(self.simulation.agent_count()),
-            "arrivals_not_created": 0,
+            "arrivals_not_created": self._arrivals.outstanding,
         }
 
     @property

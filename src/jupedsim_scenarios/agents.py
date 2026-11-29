@@ -1,0 +1,258 @@
+"""Who the agents of a start area are, and where they are placed.
+
+A start area draws each agent's radius, desired speed and the per-agent
+model fields of its profile, and its pre-movement time. Gaussian draws of
+a model field are clipped to the range the model accepts. Initial agents
+are drawn together; an arrival is drawn from a stream of its own, seeded
+from its place in the area's arrival queue, so a blocked arrival keeps
+its values and the draws never depend on JuPedSim's agent ids.
+
+Arrivals are placed on candidate positions spread over the area once.
+Each attempt tries a few candidates from a cursor that moves on, so a
+crowded area costs a bounded number of rejected placements per step; a
+strict arrival tries every candidate before the run fails.
+"""
+
+from __future__ import annotations
+
+import math
+import zlib
+from collections.abc import Callable
+from dataclasses import dataclass
+from types import SimpleNamespace
+
+import jupedsim as jps
+import numpy as np
+from shapely.geometry import Polygon
+
+from .agent_parameters import FIELD_BOUNDS, OVERRIDES_KEY, Bound
+from .engine_input import (
+    ENGINE_MODEL_NAMES,
+    PROFILE_FIELDS,
+    _complete_profile,
+    _percentages,
+    model_section,
+)
+from .format_v3 import ScenarioFormatError
+from .geometry import BuiltGeometry, area_of
+from .population import GROUPS_KEY, resolve_groups
+from .premovement import sample_premovement
+from .simulation_init import (
+    _distribute_positions_by_number,
+    _distribute_positions_until_filled,
+    _get_max_agent_radius,
+    _sample_agent_values_with_profiles,
+    create_agent_state,
+    sample_flow_arrival_with_profile,
+)
+
+# Candidate positions a non-strict arrival tries per step.
+_TRIES = 8
+
+
+def stream_seed(seed: int, area_id: str, purpose: str) -> int:
+    """Seed of one random stream of a start area, independent of the others."""
+    return (seed + zlib.crc32(f"{area_id}:{purpose}".encode())) % (2**31)
+
+
+def check_profile_fields(data: dict) -> None:
+    """Every profile field other than radius and speed is a per-agent field of the model."""
+    model_type = data["model"]["type"]
+    engine_type = ENGINE_MODEL_NAMES[model_type]
+    for name, profile in data.get("agent_profiles", {}).items():
+        for field in profile:
+            home = model_section(engine_type, field)
+            if home == "agent_defaults":
+                continue
+            message = f"is not a per-agent field of {model_type}"
+            if home == "parameters":
+                message = f"is a model-level parameter of {model_type}; it cannot vary per agent"
+            raise ScenarioFormatError(f"agent_profiles.{name}.{field}", message)
+
+
+def _sampling_params(data: dict, area_id: str, area: dict) -> dict:
+    """Radius and speed parameters of a start area, as the sampling helpers read them."""
+    model = data["model"]
+    if "profiles" not in area:
+        defaults = model.get("agent_defaults", {})
+        return {field: defaults[field] for field in PROFILE_FIELDS if field in defaults}
+    items = area["profiles"]
+    shares = _percentages([item["share"] for item in items])
+    for i, share in enumerate(shares):
+        if share < 1:
+            raise ScenarioFormatError(
+                f"start_areas.{area_id}.profiles[{i}].share", "must come to at least 1 %"
+            )
+    profiles = {
+        item["profile"]: _complete_profile(
+            item["profile"], data["agent_profiles"][item["profile"]], model
+        )
+        for item in items
+    }
+    mix = [{"profile": item["profile"], "share": s} for item, s in zip(items, shares, strict=True)]
+    return {GROUPS_KEY: resolve_groups(mix, profiles)}
+
+
+def initial_number(data: dict, area_id: str, area: dict) -> int:
+    """Agents the start area holds at time zero."""
+    initial = area.get("initial")
+    if initial is None:
+        return 0
+    if "number" in initial:
+        return int(initial["number"])
+    number = round(initial["density"] * area_of(data, area["region"], area["boundary"]))
+    if number == 0:
+        raise ScenarioFormatError(
+            f"start_areas.{area_id}.initial.density", "gives no agents for this start area"
+        )
+    return number
+
+
+def _model_fields(data: dict, profile: str | None) -> dict[str, dict]:
+    """The per-agent model fields a profile sets, with their distributions."""
+    if profile is None:
+        return {}
+    spec = data["agent_profiles"][profile]
+    return {field: dist for field, dist in spec.items() if field not in PROFILE_FIELDS}
+
+
+def _clip(value: float, bound: Bound | None) -> float:
+    """``value`` inside ``bound``; an open edge is approached from inside."""
+    if bound is None:
+        return value
+    if bound.lo is not None:
+        value = max(value, math.nextafter(bound.lo, math.inf) if bound.lo_open else bound.lo)
+    if bound.hi is not None:
+        value = min(value, math.nextafter(bound.hi, -math.inf) if bound.hi_open else bound.hi)
+    return value
+
+
+def _field_value(dist: dict, bound: Bound | None, rng: np.random.RandomState) -> float:
+    """A constant passes unchanged; a gaussian draw is clipped to the model's bounds."""
+    mean = float(dist["mean"])
+    if dist["distribution"] != "gaussian" or not dist.get("std"):
+        return mean
+    return _clip(float(rng.normal(mean, float(dist["std"]))), bound)
+
+
+@dataclass(frozen=True)
+class Draw:
+    """The values one agent is created with."""
+
+    radius: float
+    speed: float
+    fields: dict[str, float]
+
+
+class StartArea:
+    """The draws and placements of one start area."""
+
+    def __init__(
+        self, data: dict, area_id: str, built: BuiltGeometry, seed: int, number: int
+    ) -> None:
+        self._data = data
+        self._id = area_id
+        self._area = data["start_areas"][area_id]
+        self._seed = seed
+        self._engine_type = ENGINE_MODEL_NAMES[data["model"]["type"]]
+        self._params = _sampling_params(data, area_id, self._area)
+        self._spawn_area = Polygon(self._area["boundary"]).intersection(
+            built.polygon(self._area["region"])
+        )
+        self._candidates: list | None = None
+        self._cursor = 0
+        self._arrival_moves = self._premovement("arrivals", number)
+
+    def _stream(self, purpose: str) -> int:
+        return stream_seed(self._seed, self._id, purpose)
+
+    def _radius(self) -> float:
+        return _get_max_agent_radius(self._params)
+
+    def _spread(self, place: Callable[[float], list]) -> list:
+        try:
+            return place(self._radius())
+        except (ValueError, jps.SimulationError) as error:
+            raise ScenarioFormatError(f"start_areas.{self._id}", str(error)) from error
+
+    # -- initial agents ---------------------------------------------------
+
+    def initial_positions(self, number: int) -> list:
+        return self._spread(
+            lambda r: _distribute_positions_by_number(
+                self._spawn_area, number, 2 * r, r, self._stream("placement")
+            )
+        )
+
+    def initial_draws(self, number: int) -> list[Draw]:
+        rng = np.random.RandomState(self._stream("profiles"))
+        radii, speeds, profiles = _sample_agent_values_with_profiles(self._params, number, rng)
+        field_rng = np.random.RandomState(self._stream("fields:initial"))
+        return [
+            self._draw(radius, speed, profile, field_rng)
+            for radius, speed, profile in zip(radii, speeds, profiles, strict=True)
+        ]
+
+    def initial_moves(self, number: int) -> list[float | None]:
+        return self._premovement("initial", number)
+
+    # -- arrivals ---------------------------------------------------------
+
+    def arrival_draw(self, index: int) -> Draw:
+        rng = np.random.RandomState(self._stream(f"arrival:{index}"))
+        radius, speed, profile = sample_flow_arrival_with_profile(self._params, rng)
+        return self._draw(radius, speed, profile, rng)
+
+    def arrival_moves(self, index: int, created: float) -> float | None:
+        """When arrival ``index``, created at ``created``, may start to move."""
+        wait = self._arrival_moves[index]
+        return None if wait is None else created + wait
+
+    def place(self, add: Callable[[tuple], int | None], strict: bool) -> int | None:
+        """Try candidates from the cursor with ``add``; returns the agent id or ``None``."""
+        if self._candidates is None:
+            self._candidates = self._spread(
+                lambda r: _distribute_positions_until_filled(
+                    self._spawn_area, 2 * r, r, self._stream("placement:arrivals")
+                )
+            )
+        count = len(self._candidates)
+        if count == 0:
+            raise ScenarioFormatError(f"start_areas.{self._id}", "has no room for an arrival")
+        tries = count if strict else min(_TRIES, count)
+        for j in range(tries):
+            index = (self._cursor + j) % count
+            agent_id = add(self._candidates[index])
+            if agent_id is not None:
+                self._cursor = index + 1
+                return agent_id
+        self._cursor += tries
+        return None
+
+    # -- shared -----------------------------------------------------------
+
+    def _draw(self, radius, speed, profile: str | None, rng: np.random.RandomState) -> Draw:
+        bounds = FIELD_BOUNDS.get(self._engine_type, {})
+        fields = {
+            field: _field_value(dist, bounds.get(field), rng)
+            for field, dist in _model_fields(self._data, profile).items()
+        }
+        return Draw(float(radius), float(speed), fields)
+
+    def state(self, draw: Draw, model_params: SimpleNamespace):
+        """The JuPedSim agent state of a draw."""
+        params = {
+            "radius": draw.radius,
+            "v0": draw.speed,
+            OVERRIDES_KEY: {self._engine_type: draw.fields},
+        }
+        return create_agent_state(self._engine_type, params, model_params)
+
+    def _premovement(self, kind: str, number: int) -> list[float | None]:
+        """Pre-movement time of each agent of ``kind``; ``None`` without pre-movement."""
+        spec = self._area.get("premovement")
+        if spec is None:
+            return [None] * number
+        seed = self._seed if spec.get("seed") is None else int(spec["seed"])
+        stream = stream_seed(seed, self._id, f"premovement:{kind}")
+        return list(sample_premovement(spec["distribution"], spec["a"], spec["b"], number, stream))
