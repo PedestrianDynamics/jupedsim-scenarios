@@ -333,20 +333,25 @@ def _arrival_params(area: dict, initial: int) -> dict[str, Any]:
     windows = sorted(area["arrivals"], key=lambda w: (w["start"], w["end"]))
     params: dict[str, Any] = {
         "use_flow_spawning": True,
-        "flow_schedule": [
-            {"flow_start_time": w["start"], "flow_end_time": w["end"], "number": w["number"]}
-            for w in windows
-        ],
+        "flow_schedule": [_flow_window(w) for w in windows],
         "number": sum(w["number"] for w in windows),
         "flow_start_time": windows[0]["start"],
         "flow_end_time": windows[-1]["end"],
     }
     if initial:
-        # The engine does not read initial_number yet, so these agents are not spawned.
         params["initial_number"] = initial
-    if any(w.get("strict") for w in windows):
-        params["strict_spawning"] = True
     return params
+
+
+def _flow_window(window: dict) -> dict[str, Any]:
+    entry = {
+        "flow_start_time": window["start"],
+        "flow_end_time": window["end"],
+        "number": window["number"],
+    }
+    if window.get("strict"):
+        entry["strict"] = True
+    return entry
 
 
 def _premovement_params(pre: dict) -> dict[str, Any]:

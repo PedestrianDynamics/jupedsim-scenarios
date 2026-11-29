@@ -6,12 +6,12 @@ import copy
 import json
 
 import pytest
-from format_helpers import read_valid
+from format_helpers import read_valid, scenario_from
 from shapely import contains_xy
 from shapely import wkt as shapely_wkt
 from shapely.geometry import Polygon
 
-from jupedsim_scenarios import Scenario, run_scenario
+from jupedsim_scenarios import run_scenario
 from jupedsim_scenarios.engine_input import engine_ids, to_engine_input
 from jupedsim_scenarios.format_v3 import MODEL_TYPES, ScenarioFormatError
 from jupedsim_scenarios.population import resolve_groups, validate_population
@@ -82,6 +82,15 @@ def test_arrivals_become_a_schedule_and_initial_stays_separate():
     assert p["use_flow_spawning"] is True
 
 
+def test_strict_stays_on_its_own_window():
+    data = read_valid("two_windows")
+    data["start_areas"]["source"]["arrivals"][0]["strict"] = True
+    engine, _, ids = translate(data)
+    p = engine["distributions"][ids["start_areas", "source"]]["parameters"]
+    assert [w.get("strict", False) for w in p["flow_schedule"]] == [True, False]
+    assert "strict_spawning" not in p
+
+
 def test_initial_with_arrivals_maps_to_initial_number_only():
     data = read_valid("two_windows")
     data["start_areas"]["source"]["initial"] = {"number": 3}
@@ -90,9 +99,6 @@ def test_initial_with_arrivals_maps_to_initial_number_only():
     assert params["initial_number"] == 3
 
 
-@pytest.mark.xfail(
-    strict=True, reason="engine ignores initial_number until arrivals per window land"
-)
 def test_initial_and_arrivals_both_reach_the_run():
     pytest.importorskip("jupedsim")
     data = read_valid("two_windows")
@@ -411,19 +417,6 @@ def test_walkable_area_is_the_region_with_its_holes():
 
 def build_scenario(name):
     return scenario_from(read_valid(name))
-
-
-def scenario_from(data):
-    engine, wkt = to_engine_input(data)
-    settings = engine["config"]["simulation_settings"]
-    params = dict(settings["simulationParams"])
-    return Scenario(
-        raw=engine,
-        walkable_area_wkt=wkt,
-        model_type=params["model_type"],
-        seed=settings["baseSeed"],
-        sim_params=params,
-    )
 
 
 def waiting_seconds_at_desk(result):

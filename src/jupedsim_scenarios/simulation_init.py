@@ -632,6 +632,106 @@ def _fallback_spawn_area(dist_area, walkable_polygon, obstacles_union):
     return shapely.intersection(clean_dist_area, walkable_polygon)
 
 
+def _normalize_flow_schedule_entry(entry: dict) -> dict:
+    start_time = entry.get("flow_start_time", entry.get("start_time_s"))
+    end_time = entry.get("flow_end_time", entry.get("end_time_s"))
+    number = entry.get("number", entry.get("sim_count"))
+
+    if start_time is None or end_time is None or number is None:
+        raise ValueError(
+            "Each flow schedule entry must define start/end time and number. "
+            "Accepted keys: flow_start_time|start_time_s, flow_end_time|end_time_s, number|sim_count."
+        )
+
+    start_time = float(start_time)
+    end_time = float(end_time)
+    number = int(number)
+
+    if start_time < 0 or end_time <= start_time:
+        raise ValueError(
+            f"Invalid flow window [{start_time}, {end_time}] - end_time must be greater than start_time."
+        )
+    if number <= 0:
+        raise ValueError(f"Flow schedule numbers must be positive integers, got {number!r}")
+
+    normalized: dict[str, Any] = {
+        "flow_start_time": start_time,
+        "flow_end_time": end_time,
+        "number": number,
+    }
+    if entry.get("strict"):
+        normalized["strict"] = True
+    return normalized
+
+
+def _window_arrivals(window: dict, area_strict: bool) -> list[tuple[float, bool]]:
+    """Due times of one half-open window, evenly spaced from its start."""
+    start = window["flow_start_time"]
+    spacing = (window["flow_end_time"] - start) / window["number"]
+    strict = area_strict or bool(window.get("strict"))
+    return [(start + k * spacing, strict) for k in range(window["number"])]
+
+
+def _arrival_schedule(windows: list[dict], area_strict: bool = False) -> list[tuple[float, bool]]:
+    """(due time, strict) of every arrival of all windows, sorted by due time."""
+    arrivals = [a for window in windows for a in _window_arrivals(window, area_strict)]
+    return sorted(arrivals, key=lambda arrival: arrival[0])
+
+
+def arrival_times(windows: list[dict]) -> list[float]:
+    """Due time of every arrival: ``start + k * (end - start) / number`` per window."""
+    return [due for due, _ in _arrival_schedule(windows)]
+
+
+def _flow_windows(params: dict, n_agents: int) -> list[dict]:
+    """The arrival windows of a flow start area; one window without a schedule."""
+    if params.get("flow_schedule"):
+        return [_normalize_flow_schedule_entry(e) for e in params["flow_schedule"]]
+    start = max(0, params.get("flow_start_time", 0))
+    end = max(start + 0.1, params.get("flow_end_time", 10))
+    return [{"flow_start_time": start, "flow_end_time": end, "number": n_agents}]
+
+
+def _require_window_capacity(dist_id, windows: list[dict], max_capacity) -> None:
+    """Reject a window whose arrival rate exceeds what the area holds at once."""
+    for window in windows:
+        duration = window["flow_end_time"] - window["flow_start_time"]
+        flow_rate = window["number"] / duration
+        if flow_rate > max_capacity:
+            raise ValueError(
+                f"Distribution '{dist_id}': flow rate of {flow_rate:.1f} agents/s "
+                f"exceeds area capacity of {max_capacity} agents. "
+                f"Reduce the number of agents ({window['number']}) or increase "
+                f"the flow duration ({duration:.1f}s)."
+            )
+
+
+def _flow_arrivals(dist_id, params: dict, n_agents: int, max_capacity) -> dict[str, Any]:
+    """Due times, strict flags and overall span of a flow start area."""
+    windows = _flow_windows(params, n_agents)
+    _require_window_capacity(dist_id, windows, max_capacity)
+    schedule = _arrival_schedule(windows, bool(params.get("strict_spawning", False)))
+    return {
+        "arrival_times": [due for due, _ in schedule],
+        "arrival_strict": [strict for _, strict in schedule],
+        "start_time": min(w["flow_start_time"] for w in windows),
+        "end_time": max(w["flow_end_time"] for w in windows),
+    }
+
+
+def _initial_spawn_params(params: dict) -> dict | None:
+    """Params placing a flow area's initial population at time zero, if any."""
+    initial = int(params.get("initial_number", 0) or 0)
+    if initial <= 0:
+        return None
+    return {
+        **params,
+        "number": initial,
+        "distribution_mode": "by_number",
+        "use_flow_spawning": False,
+    }
+
+
 def uses_complete_config(data: dict[str, Any]) -> bool:
     """True when the journeys_v2 path runs; False selects the fallback path.
 
@@ -1294,6 +1394,8 @@ def _initialize_with_fallback(
                         "flow_start_time": params.get("flow_start_time", 0),
                         "flow_end_time": params.get("flow_end_time", 10),
                         "strict_spawning": params.get("strict_spawning", False),
+                        "flow_schedule": params.get("flow_schedule"),
+                        "initial_number": params.get("initial_number", 0),
                         "use_premovement": params.get("use_premovement", False),
                         "premovement_distribution": params.get(
                             "premovement_distribution", "gamma"
@@ -1404,22 +1506,11 @@ def _initialize_with_fallback(
                 logger.warning(f"No agents fit in distribution '{dist_id}'")
                 continue
 
-            # Get flow parameters
-            flow_start_time = max(0, dist_params.get("flow_start_time", 0))
-            flow_end_time = max(
-                flow_start_time + 0.1, dist_params.get("flow_end_time", 10)
-            )
+            arrivals = _flow_arrivals(dist_id, dist_params, n_agents, max_capacity)
+            n_agents = len(arrivals["arrival_times"])
+            flow_start_time = arrivals["start_time"]
+            flow_end_time = arrivals["end_time"]
             flow_duration = flow_end_time - flow_start_time
-
-            # Validate flow rate does not exceed area capacity
-            flow_rate = n_agents / flow_duration
-            if flow_rate > max_capacity:
-                raise ValueError(
-                    f"Distribution '{dist_id}': flow rate of {flow_rate:.1f} agents/s "
-                    f"exceeds area capacity of {max_capacity} agents. "
-                    f"Reduce the number of agents ({n_agents}) or increase "
-                    f"the flow duration ({flow_duration:.1f}s)."
-                )
 
             dist_params["number"] = n_agents
 
@@ -1450,9 +1541,21 @@ def _initialize_with_fallback(
                     "params": dist_params,
                     "start_time": flow_start_time,
                     "end_time": flow_end_time,
+                    "arrival_times": arrivals["arrival_times"],
+                    "arrival_strict": arrivals["arrival_strict"],
                     "area": clean_dist_area,
                 }
             )
+            initial_params = _initial_spawn_params(dist_params)
+            if initial_params is not None:
+                immediate_spawn_distributions.append(
+                    {
+                        "area": clean_dist_area,
+                        "params": initial_params,
+                        "index": i,
+                        "dist_id": dist_id,
+                    }
+                )
 
             logger.info(
                 f"Flow spawning: Distribution '{dist_id}' - {n_agents} agents over {flow_duration}s"
@@ -1937,6 +2040,8 @@ def _process_distributions(
             "flow_start_time": params.get("flow_start_time", 0),
             "flow_end_time": params.get("flow_end_time", 10),
             "strict_spawning": params.get("strict_spawning", False),
+            "flow_schedule": params.get("flow_schedule"),
+            "initial_number": params.get("initial_number", 0),
             "use_premovement": params.get("use_premovement", False),
             "premovement_distribution": params.get("premovement_distribution", "gamma"),
             "premovement_param_a": params.get("premovement_param_a", None),
@@ -2136,22 +2241,11 @@ def _add_agents(
                     logger.warning(f"No agents fit in distribution {dist_key}")
                     continue
 
-                # Get flow parameters
-                flow_start_time = max(0, params.get("flow_start_time", 0))
-                flow_end_time = max(
-                    flow_start_time + 0.1, params.get("flow_end_time", 10)
-                )
+                arrivals = _flow_arrivals(dist_key, params, n_agents, max_capacity)
+                n_agents = len(arrivals["arrival_times"])
+                flow_start_time = arrivals["start_time"]
+                flow_end_time = arrivals["end_time"]
                 flow_duration = flow_end_time - flow_start_time
-
-                # Validate flow rate does not exceed area capacity
-                flow_rate = n_agents / flow_duration
-                if flow_rate > max_capacity:
-                    raise ValueError(
-                        f"Distribution '{dist_key}': flow rate of {flow_rate:.1f} agents/s "
-                        f"exceeds area capacity of {max_capacity} agents. "
-                        f"Reduce the number of agents ({n_agents}) or increase "
-                        f"the flow duration ({flow_duration:.1f}s)."
-                    )
 
                 params["number"] = n_agents
 
@@ -2178,9 +2272,19 @@ def _add_agents(
                         "params": params,
                         "start_time": flow_start_time,
                         "end_time": flow_end_time,
+                        "arrival_times": arrivals["arrival_times"],
+                        "arrival_strict": arrivals["arrival_strict"],
                         "journey_info": distribution_journeys,
                     }
                 )
+                initial_params = _initial_spawn_params(params)
+                if initial_params is not None:
+                    immediate_spawn_distributions[dist_key] = {
+                        "polygon": polygon,
+                        "params": initial_params,
+                        "area": dist_area,
+                        "distribution_journeys": distribution_journeys,
+                    }
 
                 logger.info(
                     f"Flow spawning: {dist_key} - {n_agents} agents over {flow_duration}s (freq: {frequency:.2f}s, rate: {1 / frequency:.2f} agents/s)"

@@ -66,6 +66,7 @@ from .direct_steering_runtime import (
 from .population import reject_mix_owned_params
 from .simulation_init import (
     _find_nearest_exit,
+    _normalize_flow_schedule_entry,
     _random_point_in_polygon,
     add_steered_agent,
     build_agent_path_state,
@@ -199,35 +200,6 @@ def _stable_flow_rng_offset(flow_dist: dict, fallback_index: int) -> int:
     if dist_index is not None:
         return int(dist_index) + 1
     return fallback_index + 1
-
-
-def _normalize_flow_schedule_entry(entry: dict) -> dict:
-    start_time = entry.get("flow_start_time", entry.get("start_time_s"))
-    end_time = entry.get("flow_end_time", entry.get("end_time_s"))
-    number = entry.get("number", entry.get("sim_count"))
-
-    if start_time is None or end_time is None or number is None:
-        raise ValueError(
-            "Each flow schedule entry must define start/end time and number. "
-            "Accepted keys: flow_start_time|start_time_s, flow_end_time|end_time_s, number|sim_count."
-        )
-
-    start_time = float(start_time)
-    end_time = float(end_time)
-    number = int(number)
-
-    if start_time < 0 or end_time <= start_time:
-        raise ValueError(
-            f"Invalid flow window [{start_time}, {end_time}] - end_time must be greater than start_time."
-        )
-    if number <= 0:
-        raise ValueError(f"Flow schedule numbers must be positive integers, got {number!r}")
-
-    return {
-        "flow_start_time": start_time,
-        "flow_end_time": end_time,
-        "number": number,
-    }
 
 
 def _normalized_flow_schedule(params: dict) -> list[dict]:
@@ -1754,63 +1726,75 @@ def _spawn_flow_agents(
     flow_param_rngs: dict,
     pending_flow_samples: dict,
 ) -> None:
-    """Spawn any flow-source agents whose scheduled time has arrived."""
-    spawning_freqs_and_numbers = spawning_info["spawning_freqs_and_numbers"]
+    """Create, per source, the next arrival whose due time has come.
+
+    At most one agent per source and step: a blocked arrival waits for the
+    first step with room, and the arrivals behind it keep their due times.
+    """
     flow_distributions = spawning_info["flow_distributions"]
-    num_agents_per_source = spawning_info["num_agents_per_source"]
     agent_counter_per_source = spawning_info["agent_counter_per_source"]
 
-    for source_id in range(len(spawning_freqs_and_numbers)):
-        if source_id >= len(flow_distributions):
+    for source_id, flow_dist in enumerate(flow_distributions):
+        arrival = _due_arrival(flow_dist, agent_counter_per_source[source_id], current_time)
+        if arrival is None:
             continue
 
-        flow_dist = flow_distributions[source_id]
-        spawn_frequency = spawning_freqs_and_numbers[source_id][0]
-        next_spawn_time = flow_dist["start_time"] + (
-            agent_counter_per_source[source_id] * spawn_frequency
-        )
-
-        if agent_counter_per_source[source_id] >= num_agents_per_source[source_id]:
-            continue
-        if current_time < flow_dist["start_time"] or current_time > flow_dist["end_time"]:
-            continue
-        if current_time < next_spawn_time:
-            continue
-
-        for _ in range(spawning_freqs_and_numbers[source_id][1]):
-            # Sample radius / v0 ONCE per logical agent and cache it
-            # across ticks: an agent that fails all candidate positions
-            # reuses the same draw on the next attempt rather than being
-            # redrawn (which biases the realized distribution against
-            # values that are harder to place).
-            base_flow_params = flow_dist["params"]
-            if source_id not in pending_flow_samples:
-                pending_flow_samples[source_id] = sample_flow_arrival(
-                    base_flow_params, flow_param_rngs[source_id]
-                )
-            pending_radius, pending_v0 = pending_flow_samples[source_id]
-            flow_params = {
-                **base_flow_params,
-                "radius": pending_radius,
-                "v0": pending_v0,
-            }
-
-            spawned = _try_spawn_one_flow_agent(
-                simulation=simulation,
-                seed=seed,
-                source_id=source_id,
-                flow_dist=flow_dist,
-                flow_params=flow_params,
-                spawning_info=spawning_info,
-                direct_steering_info=direct_steering_info,
-                agent_wait_info=agent_wait_info,
-                agent_radii=agent_radii,
-                flow_variant_rng=flow_variant_rng,
+        # Sample radius / v0 ONCE per logical agent and cache it
+        # across ticks: an agent that fails all candidate positions
+        # reuses the same draw on the next attempt rather than being
+        # redrawn (which biases the realized distribution against
+        # values that are harder to place).
+        base_flow_params = flow_dist["params"]
+        if source_id not in pending_flow_samples:
+            pending_flow_samples[source_id] = sample_flow_arrival(
+                base_flow_params, flow_param_rngs[source_id]
             )
-            if not spawned:
-                break
-            agent_counter_per_source[source_id] += 1
-            pending_flow_samples.pop(source_id, None)
+        pending_radius, pending_v0 = pending_flow_samples[source_id]
+        flow_params = {
+            **base_flow_params,
+            "radius": pending_radius,
+            "v0": pending_v0,
+        }
+
+        spawned = _try_spawn_one_flow_agent(
+            simulation=simulation,
+            seed=seed,
+            source_id=source_id,
+            flow_dist=flow_dist,
+            flow_params=flow_params,
+            spawning_info=spawning_info,
+            direct_steering_info=direct_steering_info,
+            agent_wait_info=agent_wait_info,
+            agent_radii=agent_radii,
+            flow_variant_rng=flow_variant_rng,
+        )
+        if not spawned:
+            _fail_if_strict(flow_dist, arrival, source_id, current_time, spawning_info)
+            continue
+        agent_counter_per_source[source_id] += 1
+        pending_flow_samples.pop(source_id, None)
+
+
+def _due_arrival(flow_dist: dict, spawned: int, current_time: float) -> int | None:
+    """Index of the source's next arrival if its due time has come, else None."""
+    due_times = flow_dist["arrival_times"]
+    if spawned >= len(due_times) or current_time < due_times[spawned]:
+        return None
+    return spawned
+
+
+def _fail_if_strict(flow_dist, arrival, source_id, current_time, spawning_info) -> None:
+    """Stop the run when a strict arrival finds no room in its start area."""
+    if not flow_dist["arrival_strict"][arrival]:
+        return
+    positions = spawning_info["starting_pos_per_source"][source_id]
+    raise RuntimeError(
+        f"Failed to spawn agent for flow source {source_id} at time {current_time:.2f}s. "
+        f"All {len(positions)} spawn positions are blocked. "
+        f"This indicates the spawn area is too crowded or blocked by other agents. "
+        f"Consider: 1) Increasing spawn area size, 2) Reducing spawn rate, "
+        f"3) Adding more spawn positions, or 4) Checking for obstacles in spawn area."
+    )
 
 
 def _try_spawn_one_flow_agent(

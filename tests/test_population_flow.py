@@ -97,7 +97,15 @@ def test_blocked_spawn_keeps_arrival(monkeypatch):
     monkeypatch.setattr(runner_module, "_try_spawn_one_flow_agent", fake_spawn)
     spawning_info = {
         "spawning_freqs_and_numbers": [(0.0, 1)],
-        "flow_distributions": [{"start_time": 0, "end_time": 100, "params": params}],
+        "flow_distributions": [
+            {
+                "start_time": 0,
+                "end_time": 100,
+                "arrival_times": [0.0],
+                "arrival_strict": [False],
+                "params": params,
+            }
+        ],
         "num_agents_per_source": [1],
         "agent_counter_per_source": [0],
     }

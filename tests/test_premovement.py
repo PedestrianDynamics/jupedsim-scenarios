@@ -6,8 +6,7 @@ import copy
 
 import numpy as np
 import pytest
-from format_helpers import read_valid
-from test_engine_input import scenario_from
+from format_helpers import read_valid, scenario_from
 
 from jupedsim_scenarios import run_scenario
 from jupedsim_scenarios.premovement import sample_premovement
