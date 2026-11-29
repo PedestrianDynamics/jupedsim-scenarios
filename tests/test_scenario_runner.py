@@ -134,3 +134,21 @@ def test_explicit_output_path_kept_after_exception(corridor_scenario, tmp_path):
     # User-supplied output paths survive exceptions; the runner only
     # removes files it created itself.
     assert target.exists()
+
+
+def test_mid_run_trajectory_holds_every_recorded_frame(corridor_scenario):
+    with ScenarioRunner(corridor_scenario, seed=42) as runner:
+        runner.run_until(0.5)
+        mid = runner.result()
+        frames = mid.trajectory_dataframe().groupby("frame").size()
+        assert len(frames) == int(round(0.5 * mid.frame_rate)) + 1
+        assert (frames == mid.total_agents).all()
+
+        runner.run_until()
+        final = runner.result()
+    try:
+        data = final.trajectory_dataframe()
+        assert not data.duplicated(["frame", "id"]).any()
+        assert data["frame"].is_monotonic_increasing
+    finally:
+        final.cleanup()

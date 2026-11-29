@@ -61,6 +61,9 @@ prepares moving it into JuPedSim. The core installs with `jupedsim`,
 
 ### Fixed
 
+- `ScenarioRunner.result()` called during a run writes the rows JuPedSim's
+  HDF5 writer still buffers, so the trajectory holds every recorded
+  frame.
 - Flow spawning in a scenario without journeys spawned no agent, and the
   run was reported as completed with zero agents. Flow agents now head
   for their nearest exit.

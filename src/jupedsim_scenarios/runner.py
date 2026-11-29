@@ -2083,6 +2083,18 @@ def _accept_throughput(
     return True
 
 
+def _flush_trajectory_rows(writer) -> None:
+    """Write the rows the HDF5 writer still buffers, so a mid-run read is complete.
+
+    JuPedSim's writer offers no public flush and writes its last rows only
+    on close.
+    """
+    if writer._record_idx == 0:
+        return
+    writer._append(writer._trajectory_ds, writer._trajectory_buffer, writer._record_idx)
+    writer._record_idx = 0
+
+
 class ScenarioRunner:
     """Drive a scenario tick-by-tick with inspection between steps.
 
@@ -2330,6 +2342,7 @@ class ScenarioRunner:
         calls keep appending to the same trajectory file.
         """
         self._check_open()
+        _flush_trajectory_rows(self._writer)
         evacuation_time = float(self._simulation.elapsed_time())
         remaining = int(self._simulation.agent_count())
         total_agents = self._initial_agent_count
