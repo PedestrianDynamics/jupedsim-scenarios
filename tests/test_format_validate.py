@@ -23,6 +23,7 @@ EXPECTED_PATH = {
     "window_zero": "start_areas.hall.arrivals[0].number",
     "windows_overlap": "start_areas.hall.arrivals[1]",
     "window_after_max_time": "start_areas.hall.arrivals[1]",
+    "exit_inside_route": "routes.r.targets[0]",
 }
 
 # Rejected by the validator only: the schema cannot express them.
@@ -30,6 +31,7 @@ CROSS_REFERENCE_ONLY = {
     "area_outside_region",
     "dangling_region",
     "dangling_route_target",
+    "exit_inside_route",
     "region_id_clash",
     "target_id_clash",
     "window_after_max_time",

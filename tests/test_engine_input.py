@@ -385,6 +385,28 @@ def test_closed_route_is_rejected():
     assert excinfo.value.path == "routes.r"
 
 
+@pytest.mark.parametrize(
+    "targets", [["desk", "desk", "main"], ["desk", "w2", "desk", "main"]], ids=["twice", "loop"]
+)
+def test_target_twice_in_one_route_is_rejected(targets):
+    data = corridor(routes={"r": {"targets": targets}})
+    data["waypoints"]["w2"] = {
+        "areas": [{"region": "floor", "boundary": [[13, 1], [14, 1], [14, 4], [13, 4]]}]
+    }
+    with pytest.raises(
+        ScenarioFormatError, match="a target that appears twice in one route is not supported yet"
+    ) as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == "routes.r"
+
+
+def test_exit_before_the_end_of_a_route_is_rejected():
+    data = corridor(routes={"r": {"targets": ["main", "desk", "main"]}})
+    with pytest.raises(ScenarioFormatError, match="an exit must be the last target") as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == "routes.r.targets[0]"
+
+
 def test_ids_are_numbered_per_section_in_document_order():
     data = corridor(zones={"slow": {"region": "floor", "speed_factor": 0.5}})
     ids = engine_ids(data)

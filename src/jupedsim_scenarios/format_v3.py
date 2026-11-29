@@ -472,10 +472,15 @@ def _check_start_area_references(data: dict) -> None:
 
 
 def _check_route_targets(data: dict) -> None:
-    targets = set(data.get("exits", {})) | set(data.get("waypoints", {}))
+    exits = data.get("exits", {})
+    targets = set(exits) | set(data.get("waypoints", {}))
     for name, route in data.get("routes", {}).items():
+        last = len(route["targets"]) - 1
         for i, target in enumerate(route["targets"]):
-            _check_reference(target, targets, f"routes.{name}.targets[{i}]", "target")
+            path = f"routes.{name}.targets[{i}]"
+            _check_reference(target, targets, path, "target")
+            if target in exits and i < last:
+                raise _fail(path, f"an exit must be the last target of a route; '{target}' is not")
 
 
 def _check_references(data: dict) -> None:

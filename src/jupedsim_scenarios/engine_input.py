@@ -242,6 +242,14 @@ def _check_routes_end_in_exits(data: dict) -> None:
             raise _fail(f"routes.{name}", f"a route that does not end in an exit is {_NOT_YET}")
 
 
+def _check_routes_visit_targets_once(data: dict) -> None:
+    for name, route in data.get("routes", {}).items():
+        if len(set(route["targets"])) < len(route["targets"]):
+            raise _fail(
+                f"routes.{name}", f"a target that appears twice in one route is {_NOT_YET}"
+            )
+
+
 def _translate_routes(data: dict, ids: Ids) -> list[dict]:
     return [
         {"id": ids["routes", name], "sequence": [_target_id(ids, t) for t in route["targets"]]}
@@ -408,6 +416,7 @@ def to_engine_input(data: dict) -> tuple[dict, str]:
     validate(data)
     _check_single_region(data)
     _check_routes_end_in_exits(data)
+    _check_routes_visit_targets_once(data)
     region = _region_polygon(data)
     ids = engine_ids(data)
     engine = {
