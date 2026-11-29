@@ -14,10 +14,29 @@ import pytest
 
 pytest.importorskip("jupedsim")
 
-from jupedsim_scenarios import Scenario, run_scenario
-from jupedsim_scenarios.runner import _MODEL_BUILDERS, _MODEL_PARAM_KEYS, _build_model
+from format_helpers import bare_document
 
-_FULL_PARAMS = dict.fromkeys(_MODEL_PARAM_KEYS, 0.5)
+from jupedsim_scenarios import Scenario, run_scenario
+from jupedsim_scenarios.engine_input import ENGINE_MODEL_NAMES, model_keys, to_engine_input
+from jupedsim_scenarios.runner import _MODEL_BUILDERS, _build_model
+
+# Every engine settings key the translation can write, for any model.
+_FULL_PARAMS = {
+    key: 0.5 for engine in ENGINE_MODEL_NAMES.values() for key in model_keys(engine).values()
+}
+
+
+def _engine_params(scenario: Scenario) -> dict:
+    engine, _ = to_engine_input(scenario.raw)
+    return engine["config"]["simulation_settings"]["simulationParams"]
+
+
+def _scenario(model_type: str) -> Scenario:
+    s = Scenario(raw=bare_document(12, 4, seed=3))
+    s.model_type = model_type
+    s.add_start_area([(0.5, 0.5), (3, 0.5), (3, 3.5), (0.5, 3.5)], number=6)
+    s.add_exit([(11.5, 1), (12, 1), (12, 3), (11.5, 3)])
+    return s
 
 
 @pytest.mark.parametrize("model_type", sorted(_MODEL_BUILDERS))
@@ -33,15 +52,9 @@ def test_builder_constructs_with_all_known_param_keys(model_type):
 
 
 def test_v2_scenario_runs_end_to_end():
-    s = Scenario(
-        raw={},
-        walkable_area_wkt="POLYGON((0 0, 12 0, 12 4, 0 4, 0 0))",
-        model_type="CollisionFreeSpeedModelV2",
-        seed=3,
-        sim_params={"max_simulation_time": 60},
-    )
-    s.add_distribution([(0.5, 0.5), (3, 0.5), (3, 3.5), (0.5, 3.5)], number=6)
-    s.add_exit([(11.5, 1), (12, 1), (12, 3), (11.5, 3)])
+    # v3's CollisionFreeSpeedModel is the engine's CollisionFreeSpeedModelV2.
+    s = _scenario("CollisionFreeSpeedModel")
+    assert _engine_params(s)["model_type"] == "CollisionFreeSpeedModelV2"
     result = run_scenario(s, seed=3)
     assert result.success
     result.cleanup()
@@ -129,17 +142,13 @@ def test_v2_unaffected_by_v3_and_avm_keys():
     assert agent.strength_neighbor_repulsion == pytest.approx(2.6)
 
 
-def test_set_model_params_accepts_csm_and_v3_keys():
-    s = Scenario(
-        raw={"distributions": {"d0": {"parameters": {}}}},
-        walkable_area_wkt="POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))",
-        model_type="CollisionFreeSpeedModelV3",
-        seed=42,
-        sim_params={"max_simulation_time": 60},
-    )
-    s.set_model_params(v3_agent_buffer=0.2, csm_time_gap=1.1)
-    assert s.sim_params["v3_agent_buffer"] == 0.2
-    assert s.sim_params["csm_time_gap"] == 1.1
+def test_set_model_params_reach_csm_and_v3_keys():
+    s = _scenario("MotivationCollisionFreeSpeedModel")
+    s.set_model_params(agent_buffer=0.2)
+    assert _engine_params(s)["v3_agent_buffer"] == 0.2
+    s.model_type = "CollisionFreeSpeedModelTordeux2016"
+    s.set_model_params(time_gap=1.1)
+    assert _engine_params(s)["csm_time_gap"] == 1.1
 
 
 def test_avm_agent_params_come_from_avm_keys():
@@ -191,14 +200,8 @@ def test_avm_defaults_when_unset():
 def test_set_model_params_anticipation_time_takes_effect():
     from types import SimpleNamespace
 
-    s = Scenario(
-        raw={"distributions": {"d0": {"parameters": {}}}},
-        walkable_area_wkt="POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))",
-        model_type="AnticipationVelocityModel",
-        seed=42,
-        sim_params={"max_simulation_time": 60},
-    )
+    s = _scenario("AnticipationVelocityModel")
     s.set_model_params(anticipation_time=2.0, reaction_time=0.7)
-    agent = _agent("AnticipationVelocityModel", SimpleNamespace(**s.sim_params))
+    agent = _agent("AnticipationVelocityModel", SimpleNamespace(**_engine_params(s)))
     assert agent.anticipation_time == pytest.approx(2.0)
     assert agent.reaction_time == pytest.approx(0.7)

@@ -29,6 +29,7 @@ from .population import (
     attach_population_groups,
     validate_population,
 )
+from .premovement import sample_with_presets
 
 logger = logging.getLogger(__name__)
 
@@ -617,7 +618,7 @@ def _require_static_capacity(dist_id, spawn_area, params, requested_count):
     if requested_count <= max_capacity:
         return
     raise ValueError(
-        f"Distribution '{dist_id}': requested {requested_count} agents "
+        f"Start area '{dist_id}': requested {requested_count} agents "
         f"but area can hold at most ~{max_capacity}. "
         f"Reduce the number of agents or enlarge the distribution area."
     )
@@ -629,6 +630,157 @@ def _fallback_spawn_area(dist_area, walkable_polygon, obstacles_union):
     if obstacles_union and not obstacles_union.is_empty:
         clean_dist_area = dist_area.difference(obstacles_union)
     return shapely.intersection(clean_dist_area, walkable_polygon)
+
+
+def _normalize_flow_schedule_entry(entry: dict) -> dict:
+    start_time = entry.get("flow_start_time", entry.get("start_time_s"))
+    end_time = entry.get("flow_end_time", entry.get("end_time_s"))
+    number = entry.get("number", entry.get("sim_count"))
+
+    if start_time is None or end_time is None or number is None:
+        raise ValueError(
+            "Each flow schedule entry must define start/end time and number. "
+            "Accepted keys: flow_start_time|start_time_s, flow_end_time|end_time_s, number|sim_count."
+        )
+
+    start_time = float(start_time)
+    end_time = float(end_time)
+    number = int(number)
+
+    if start_time < 0 or end_time <= start_time:
+        raise ValueError(
+            f"Invalid flow window [{start_time}, {end_time}] - end_time must be greater than start_time."
+        )
+    if number <= 0:
+        raise ValueError(f"Flow schedule numbers must be positive integers, got {number!r}")
+
+    normalized: dict[str, Any] = {
+        "flow_start_time": start_time,
+        "flow_end_time": end_time,
+        "number": number,
+    }
+    if entry.get("strict"):
+        normalized["strict"] = True
+    return normalized
+
+
+def _window_arrivals(window: dict, area_strict: bool) -> list[tuple[float, bool]]:
+    """Due times of one half-open window, evenly spaced from its start."""
+    start = window["flow_start_time"]
+    spacing = (window["flow_end_time"] - start) / window["number"]
+    strict = area_strict or bool(window.get("strict"))
+    return [(start + k * spacing, strict) for k in range(window["number"])]
+
+
+def _arrival_schedule(windows: list[dict], area_strict: bool = False) -> list[tuple[float, bool]]:
+    """(due time, strict) of every arrival of all windows, sorted by due time."""
+    arrivals = [a for window in windows for a in _window_arrivals(window, area_strict)]
+    return sorted(arrivals, key=lambda arrival: arrival[0])
+
+
+def arrival_times(windows: list[dict]) -> list[float]:
+    """Due time of every arrival: ``start + k * (end - start) / number`` per window."""
+    return [due for due, _ in _arrival_schedule(windows)]
+
+
+def _flow_windows(params: dict, n_agents: int) -> list[dict]:
+    """The arrival windows of a flow start area; one window without a schedule."""
+    if params.get("flow_schedule"):
+        return [_normalize_flow_schedule_entry(e) for e in params["flow_schedule"]]
+    start = max(0, params.get("flow_start_time", 0))
+    end = max(start + 0.1, params.get("flow_end_time", 10))
+    return [{"flow_start_time": start, "flow_end_time": end, "number": n_agents}]
+
+
+def _require_strict_spacing(dist_id, windows: list[dict], area_strict: bool, dt: float) -> None:
+    """Reject a strict window whose arrivals are due more often than once a step.
+
+    At most one agent per area is created in a step, so such a window can
+    never be met. A non-strict window is never rejected: its arrivals wait.
+    """
+    for window in windows:
+        if not (area_strict or window.get("strict")):
+            continue
+        spacing = (window["flow_end_time"] - window["flow_start_time"]) / window["number"]
+        if spacing < dt:
+            raise ValueError(
+                f"Start area '{dist_id}': strict window "
+                f"[{window['flow_start_time']}, {window['flow_end_time']}) spaces its "
+                f"{window['number']} arrivals {spacing:.4g}s apart, below the time step "
+                f"dt={dt}s; at most one agent is created per step. Reduce the number "
+                f"of agents, widen the window or drop strict."
+            )
+
+
+def _arrival_premovement(params: dict, seed: int, area_key: str, n: int) -> list[float] | None:
+    """Pre-movement time of each arrival in due-time order, or None without one.
+
+    Drawn from a seed apart from the area's initial agents; an arrival's
+    clock starts when it is created.
+    """
+    if not params.get("use_premovement", False):
+        return None
+    base = params.get("premovement_seed")
+    base = seed if base is None else int(base)
+    return sample_with_presets(
+        params.get("premovement_distribution", "gamma"),
+        params.get("premovement_param_a"),
+        params.get("premovement_param_b"),
+        n,
+        base + zlib.crc32(f"{area_key}:arrivals".encode()) % (2**31),
+    )
+
+
+def _flow_arrivals(dist_id, params: dict, n_agents: int, dt: float, seed: int) -> dict[str, Any]:
+    """Due times, strict flags, pre-movement and overall span of a flow start area."""
+    windows = _flow_windows(params, n_agents)
+    area_strict = bool(params.get("strict_spawning", False))
+    _require_strict_spacing(dist_id, windows, area_strict, dt)
+    schedule = _arrival_schedule(windows, area_strict)
+    return {
+        "arrival_times": [due for due, _ in schedule],
+        "arrival_strict": [strict for _, strict in schedule],
+        "arrival_premovement": _arrival_premovement(params, seed, str(dist_id), len(schedule)),
+        "start_time": min(w["flow_start_time"] for w in windows),
+        "end_time": max(w["flow_end_time"] for w in windows),
+    }
+
+
+def _any_arrival_premovement(flow_distributions: list[dict]) -> bool:
+    return any(d.get("arrival_premovement") for d in flow_distributions)
+
+
+def _initial_sample_seed(seed: int, area_key: str) -> int:
+    """Seed for the initial agents of an area that also has arrivals.
+
+    Kept apart from the arrivals' stream so the two populations do not
+    draw the same radius and speed sequence.
+    """
+    return seed + zlib.crc32(f"{area_key}:initial".encode()) % (2**31)
+
+
+def _initial_premovement_seed(seed: int, area_key: str, *, first: bool) -> int:
+    """Pre-movement seed of an area's initial agents when the file gives none.
+
+    The first such area keeps ``seed + 1000``, the stream a single area has
+    always drawn; every other area draws its own stream.
+    """
+    if first:
+        return seed + 1000
+    return seed + zlib.crc32(f"{area_key}:premovement".encode()) % (2**31)
+
+
+def _initial_spawn_params(params: dict) -> dict | None:
+    """Params placing a flow area's initial population at time zero, if any."""
+    initial = int(params.get("initial_number", 0) or 0)
+    if initial <= 0:
+        return None
+    return {
+        **params,
+        "number": initial,
+        "distribution_mode": "by_number",
+        "use_flow_spawning": False,
+    }
 
 
 def uses_complete_config(data: dict[str, Any]) -> bool:
@@ -1293,6 +1445,8 @@ def _initialize_with_fallback(
                         "flow_start_time": params.get("flow_start_time", 0),
                         "flow_end_time": params.get("flow_end_time", 10),
                         "strict_spawning": params.get("strict_spawning", False),
+                        "flow_schedule": params.get("flow_schedule"),
+                        "initial_number": params.get("initial_number", 0),
                         "use_premovement": params.get("use_premovement", False),
                         "premovement_distribution": params.get(
                             "premovement_distribution", "gamma"
@@ -1403,22 +1557,13 @@ def _initialize_with_fallback(
                 logger.warning(f"No agents fit in distribution '{dist_id}'")
                 continue
 
-            # Get flow parameters
-            flow_start_time = max(0, dist_params.get("flow_start_time", 0))
-            flow_end_time = max(
-                flow_start_time + 0.1, dist_params.get("flow_end_time", 10)
+            arrivals = _flow_arrivals(
+                dist_id, dist_params, n_agents, simulation.delta_time(), seed
             )
+            n_agents = len(arrivals["arrival_times"])
+            flow_start_time = arrivals["start_time"]
+            flow_end_time = arrivals["end_time"]
             flow_duration = flow_end_time - flow_start_time
-
-            # Validate flow rate does not exceed area capacity
-            flow_rate = n_agents / flow_duration
-            if flow_rate > max_capacity:
-                raise ValueError(
-                    f"Distribution '{dist_id}': flow rate of {flow_rate:.1f} agents/s "
-                    f"exceeds area capacity of {max_capacity} agents. "
-                    f"Reduce the number of agents ({n_agents}) or increase "
-                    f"the flow duration ({flow_duration:.1f}s)."
-                )
 
             dist_params["number"] = n_agents
 
@@ -1449,9 +1594,23 @@ def _initialize_with_fallback(
                     "params": dist_params,
                     "start_time": flow_start_time,
                     "end_time": flow_end_time,
+                    "arrival_times": arrivals["arrival_times"],
+                    "arrival_strict": arrivals["arrival_strict"],
+                    "arrival_premovement": arrivals["arrival_premovement"],
                     "area": clean_dist_area,
                 }
             )
+            initial_params = _initial_spawn_params(dist_params)
+            if initial_params is not None:
+                immediate_spawn_distributions.append(
+                    {
+                        "area": clean_dist_area,
+                        "params": initial_params,
+                        "index": i,
+                        "dist_id": dist_id,
+                        "sample_seed": _initial_sample_seed(seed, dist_id),
+                    }
+                )
 
             logger.info(
                 f"Flow spawning: Distribution '{dist_id}' - {n_agents} agents over {flow_duration}s"
@@ -1507,37 +1666,23 @@ def _initialize_with_fallback(
         agent_premovement_times = None
         if use_premovement:
             has_premovement = True
-            # Premovement support lives in an external utils package not vendored
-            # here; importing lazily keeps the default path dependency-free.
-            from utils.premovement_distributions import (  # type: ignore[import-not-found]
-                PREMOVEMENT_PRESETS,
-                create_premovement_distribution,
-            )
-
             dist_type = spawn_data["params"].get("premovement_distribution", "gamma")
             param_a = spawn_data["params"].get("premovement_param_a")
             param_b = spawn_data["params"].get("premovement_param_b")
             premovement_seed = spawn_data["params"].get("premovement_seed")
-
-            # Use custom parameters if provided, otherwise use presets
-            if param_a is not None and param_b is not None:
-                dist_params = {"a": param_a, "b": param_b}
-            else:
-                dist_params = PREMOVEMENT_PRESETS.get(
-                    dist_type, PREMOVEMENT_PRESETS["gamma"]
-                )
 
             # Use distribution-specific seed or global seed
             if premovement_seed is None:
                 premovement_seed = seed + spawn_data["index"] + 1000
 
             logger.info(
-                f"Generating premovement times: {dist_type} with params {dist_params}, seed={premovement_seed}"
+                f"Generating premovement times: {dist_type} with params a={param_a}, b={param_b}, seed={premovement_seed}"
             )
-            distribution = create_premovement_distribution(
-                dist_type, dist_params, premovement_seed
+            agent_premovement_times = np.asarray(
+                sample_with_presets(
+                    dist_type, param_a, param_b, len(positions), premovement_seed
+                )
             )
-            agent_premovement_times = distribution.sample(len(positions))
 
             logger.info(
                 f"Premovement times stats - Min: {agent_premovement_times.min():.2f}s, "
@@ -1545,7 +1690,9 @@ def _initialize_with_fallback(
                 f"Mean: {agent_premovement_times.mean():.2f}s"
             )
         # Sample per-agent radius and v0
-        rng = np.random.RandomState(seed + spawn_data["index"])
+        rng = np.random.RandomState(
+            spawn_data.get("sample_seed", seed + spawn_data["index"])
+        )
         sampled_radii, sampled_v0s, sampled_profiles = _sample_agent_values_with_profiles(
             spawn_data["params"], len(positions), rng
         )
@@ -1664,7 +1811,7 @@ def _initialize_with_fallback(
         "stage_map": stage_map,
         "exit_geometries": exit_geometries,
         "exits": exits,
-        "has_premovement": has_premovement,
+        "has_premovement": has_premovement or _any_arrival_premovement(flow_distributions),
         "premovement_times": premovement_times,
         "agent_wait_info": fallback_agent_wait_info,
         # Fallback path routes every agent to its nearest exit via direct
@@ -1950,6 +2097,8 @@ def _process_distributions(
             "flow_start_time": params.get("flow_start_time", 0),
             "flow_end_time": params.get("flow_end_time", 10),
             "strict_spawning": params.get("strict_spawning", False),
+            "flow_schedule": params.get("flow_schedule"),
+            "initial_number": params.get("initial_number", 0),
             "use_premovement": params.get("use_premovement", False),
             "premovement_distribution": params.get("premovement_distribution", "gamma"),
             "premovement_param_a": params.get("premovement_param_a", None),
@@ -2118,104 +2267,103 @@ def _add_agents(
         if dist_mode == "by_number" and requested_n_agents <= 0:
             continue
 
-        try:
-            polygon_obj = Polygon(polygon)
-            dist_area = shapely.intersection(polygon_obj, walkable_area.polygon)
+        polygon_obj = Polygon(polygon)
+        dist_area = shapely.intersection(polygon_obj, walkable_area.polygon)
 
-            if dist_area.is_empty:
-                logger.warning(f"Distribution {dist_key} is outside walkable area")
+        if dist_area.is_empty:
+            logger.warning(f"Distribution {dist_key} is outside walkable area")
+            continue
+
+        # dist_key already matches journey mapping keys (e.g. jps-distributions_0).
+        distribution_journeys = journeys_per_distribution.get(dist_key, [])
+        logger.debug(
+            f"dist_key = '{dist_key}', found {len(distribution_journeys)} distribution_journeys"
+        )
+        if use_flow_spawning:
+            has_flow_spawning = True
+
+            max_radius = _get_max_agent_radius(params)
+            max_capacity = _estimate_max_capacity(dist_area, max_radius)
+
+            # Flow spawning: agents spawn over time so the full requested
+            # count is valid even if it exceeds simultaneous capacity.
+            if dist_mode == "by_number":
+                n_agents = requested_n_agents
+            else:  # by_percentage
+                percentage = _get_distribution_percentage(params)
+                n_agents = max(1, int(max_capacity * percentage / 100))
+
+            if n_agents <= 0:
+                logger.warning(f"No agents fit in distribution {dist_key}")
                 continue
 
-            # dist_key already matches journey mapping keys (e.g. jps-distributions_0).
-            distribution_journeys = journeys_per_distribution.get(dist_key, [])
-            logger.debug(
-                f"dist_key = '{dist_key}', found {len(distribution_journeys)} distribution_journeys"
+            arrivals = _flow_arrivals(
+                dist_key, params, n_agents, simulation.delta_time(), seed
             )
-            if use_flow_spawning:
-                has_flow_spawning = True
+            n_agents = len(arrivals["arrival_times"])
+            flow_start_time = arrivals["start_time"]
+            flow_end_time = arrivals["end_time"]
+            flow_duration = flow_end_time - flow_start_time
 
-                max_radius = _get_max_agent_radius(params)
-                max_capacity = _estimate_max_capacity(dist_area, max_radius)
+            params["number"] = n_agents
 
-                # Flow spawning: agents spawn over time so the full requested
-                # count is valid even if it exceeds simultaneous capacity.
-                if dist_mode == "by_number":
-                    n_agents = requested_n_agents
-                else:  # by_percentage
-                    percentage = _get_distribution_percentage(params)
-                    n_agents = max(1, int(max_capacity * percentage / 100))
+            frequency = flow_duration / n_agents  # seconds between spawns
+            agents_per_spawn = 1  # spawn 1 agent at a time for smooth flow
 
-                if n_agents <= 0:
-                    logger.warning(f"No agents fit in distribution {dist_key}")
-                    continue
+            spawning_freqs_and_numbers.append([frequency, agents_per_spawn])
+            num_agents_per_source.append(n_agents)
 
-                # Get flow parameters
-                flow_start_time = max(0, params.get("flow_start_time", 0))
-                flow_end_time = max(
-                    flow_start_time + 0.1, params.get("flow_end_time", 10)
-                )
-                flow_duration = flow_end_time - flow_start_time
+            # Why: jps.distribute_* circle-disjointness contract.
+            positions = _distribute_positions_until_filled(
+                spawn_area=dist_area,
+                distance_to_agents=2 * max_radius,
+                distance_to_polygon=max_radius,
+                seed=seed + zlib.crc32(dist_key.encode()),
+            )
+            starting_pos_per_source.append(positions)
 
-                # Validate flow rate does not exceed area capacity
-                flow_rate = n_agents / flow_duration
-                if flow_rate > max_capacity:
-                    raise ValueError(
-                        f"Distribution '{dist_key}': flow rate of {flow_rate:.1f} agents/s "
-                        f"exceeds area capacity of {max_capacity} agents. "
-                        f"Reduce the number of agents ({n_agents}) or increase "
-                        f"the flow duration ({flow_duration:.1f}s)."
-                    )
-
-                params["number"] = n_agents
-
-                frequency = flow_duration / n_agents  # seconds between spawns
-                agents_per_spawn = 1  # spawn 1 agent at a time for smooth flow
-
-                spawning_freqs_and_numbers.append([frequency, agents_per_spawn])
-                num_agents_per_source.append(n_agents)
-
-                # Why: jps.distribute_* circle-disjointness contract.
-                positions = _distribute_positions_until_filled(
-                    spawn_area=dist_area,
-                    distance_to_agents=2 * max_radius,
-                    distance_to_polygon=max_radius,
-                    seed=seed + zlib.crc32(dist_key.encode()),
-                )
-                starting_pos_per_source.append(positions)
-
-                # Store distribution info for flow spawning
-                flow_distributions.append(
-                    {
-                        "dist_key": dist_key,
-                        "source_id": len(flow_distributions),
-                        "params": params,
-                        "start_time": flow_start_time,
-                        "end_time": flow_end_time,
-                        "journey_info": distribution_journeys,
-                    }
-                )
-
-                logger.info(
-                    f"Flow spawning: {dist_key} - {n_agents} agents over {flow_duration}s (freq: {frequency:.2f}s, rate: {1 / frequency:.2f} agents/s)"
-                )
-            else:
-                # Store for immediate spawning
+            # Store distribution info for flow spawning
+            flow_distributions.append(
+                {
+                    "dist_key": dist_key,
+                    "source_id": len(flow_distributions),
+                    "params": params,
+                    "start_time": flow_start_time,
+                    "end_time": flow_end_time,
+                    "arrival_times": arrivals["arrival_times"],
+                    "arrival_strict": arrivals["arrival_strict"],
+                    "arrival_premovement": arrivals["arrival_premovement"],
+                    "journey_info": distribution_journeys,
+                }
+            )
+            initial_params = _initial_spawn_params(params)
+            if initial_params is not None:
                 immediate_spawn_distributions[dist_key] = {
                     "polygon": polygon,
-                    "params": params,
+                    "params": initial_params,
                     "area": dist_area,
                     "distribution_journeys": distribution_journeys,
+                    "sample_seed": _initial_sample_seed(seed, dist_key),
                 }
 
-        except Exception as e:
-            logger.warning(f"Error processing distribution {dist_key}: {e}")
-            continue
+            logger.info(
+                f"Flow spawning: {dist_key} - {n_agents} agents over {flow_duration}s (freq: {frequency:.2f}s, rate: {1 / frequency:.2f} agents/s)"
+            )
+        else:
+            # Store for immediate spawning
+            immediate_spawn_distributions[dist_key] = {
+                "polygon": polygon,
+                "params": params,
+                "area": dist_area,
+                "distribution_journeys": distribution_journeys,
+            }
 
     agent_counter_per_source = [0] * len(flow_distributions)
 
     # Initialize premovement tracking
     premovement_times = {}
     has_premovement = False
+    scenario_seed_premovement_used = False
 
     # Handle immediate spawning distributions (existing logic)
     for dist_key, spawn_data in immediate_spawn_distributions.items():
@@ -2244,35 +2392,26 @@ def _add_agents(
             agent_premovement_times = None
             if use_premovement:
                 has_premovement = True
-                from utils.premovement_distributions import (  # type: ignore[import-not-found]
-                    PREMOVEMENT_PRESETS,
-                    create_premovement_distribution,
-                )
-
                 dist_type = params.get("premovement_distribution", "gamma")
                 param_a = params.get("premovement_param_a")
                 param_b = params.get("premovement_param_b")
                 premovement_seed = params.get("premovement_seed")
 
-                # Use custom parameters if provided, otherwise use presets
-                if param_a is not None and param_b is not None:
-                    dist_params = {"a": param_a, "b": param_b}
-                else:
-                    dist_params = PREMOVEMENT_PRESETS.get(
-                        dist_type, PREMOVEMENT_PRESETS["gamma"]
-                    )
-
                 # Use distribution-specific seed or global seed
                 if premovement_seed is None:
-                    premovement_seed = seed + 1000
+                    premovement_seed = _initial_premovement_seed(
+                        seed, dist_key, first=not scenario_seed_premovement_used
+                    )
+                    scenario_seed_premovement_used = True
 
                 logger.info(
-                    f"Generating premovement times for {dist_key}: {dist_type} with params {dist_params}, seed={premovement_seed}"
+                    f"Generating premovement times for {dist_key}: {dist_type} with params a={param_a}, b={param_b}, seed={premovement_seed}"
                 )
-                distribution = create_premovement_distribution(
-                    dist_type, dist_params, premovement_seed
+                agent_premovement_times = np.asarray(
+                    sample_with_presets(
+                        dist_type, param_a, param_b, len(positions), premovement_seed
+                    )
                 )
-                agent_premovement_times = distribution.sample(len(positions))
 
                 logger.info(
                     f"Premovement times stats - Min: {agent_premovement_times.min():.2f}s, "
@@ -2280,7 +2419,11 @@ def _add_agents(
                     f"Mean: {agent_premovement_times.mean():.2f}s"
                 )
             # Sample per-agent radius and v0
-            rng = np.random.RandomState(seed + zlib.crc32(dist_key.encode()) % (2**31))
+            rng = np.random.RandomState(
+                spawn_data.get(
+                    "sample_seed", seed + zlib.crc32(dist_key.encode()) % (2**31)
+                )
+            )
             sampled_radii, sampled_v0s, sampled_profiles = (
                 _sample_agent_values_with_profiles(params, len(positions), rng)
             )
@@ -2517,7 +2660,7 @@ def _add_agents(
         "global_parameters": global_parameters,
         "stage_map": stage_map,
         "exit_geometries": exit_geometries,
-        "has_premovement": has_premovement,
+        "has_premovement": has_premovement or _any_arrival_premovement(flow_distributions),
         "premovement_times": premovement_times,
         "agent_wait_info": agent_wait_info,
         "agent_journeys": agent_journeys,

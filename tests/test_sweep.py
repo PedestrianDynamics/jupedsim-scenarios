@@ -283,10 +283,10 @@ def test_run_sweep_seed_only_replicates(corridor_scenario, tmp_path):
 
 def test_run_sweep_axis_isolation(corridor_scenario, tmp_path):
     """Mutations to one trial's scenario copy must not leak to other trials."""
-    dist_id = next(iter(corridor_scenario.distributions))
+    dist_id = next(iter(corridor_scenario.start_areas))
 
     def _count(scenario) -> int:
-        return scenario.distributions[dist_id]["parameters"]["number"]
+        return scenario.start_areas[dist_id]["initial"]["number"]
 
     original_count = _count(corridor_scenario)
     seen_counts: list[int] = []
@@ -294,7 +294,7 @@ def test_run_sweep_axis_isolation(corridor_scenario, tmp_path):
     def apply_count(scenario, value):
         # Each trial's scenario must start at the base count — confirms .copy() isolation.
         seen_counts.append(_count(scenario))
-        scenario.set_agent_count(dist_id, value)
+        scenario.set_initial_count(dist_id, value)
 
     sweep = run_sweep(
         corridor_scenario,
@@ -315,8 +315,8 @@ def test_run_sweep_axis_isolation(corridor_scenario, tmp_path):
 
 def _overfill(scenario, value):
     # Bypass scale_agents so the run itself raises at placement.
-    dist_id = next(iter(scenario.distributions))
-    scenario.distributions[dist_id]["parameters"]["number"] = value
+    dist_id = next(iter(scenario.start_areas))
+    scenario.start_areas[dist_id]["initial"]["number"] = value
 
 
 @pytest.mark.parametrize("workers", [1, 2])
@@ -349,7 +349,7 @@ def test_run_sweep_records_raising_trial_as_failure(corridor_scenario, tmp_path,
 
 
 def _set_dt(scenario, value):
-    scenario.sim_params["dt"] = value
+    scenario.raw["simulation"]["dt"] = value
 
 
 def test_run_sweep_parallel_progress_is_live(corridor_scenario, tmp_path):

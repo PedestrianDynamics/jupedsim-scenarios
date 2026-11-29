@@ -1,0 +1,137 @@
+{
+  "format_version": 3,
+  "geometry": {
+    "regions": [
+      {
+        "id": "floor",
+        "height": 0.0,
+        "boundary": [
+          [
+            0,
+            0
+          ],
+          [
+            20,
+            0
+          ],
+          [
+            20,
+            5
+          ],
+          [
+            0,
+            5
+          ]
+        ],
+        "holes": []
+      }
+    ],
+    "connectors": []
+  },
+  "simulation": {
+    "seed": 1,
+    "dt": 0.01,
+    "max_time": 200.0
+  },
+  "model": {
+    "type": "CollisionFreeSpeedModel"
+  },
+  "exits": {
+    "main": {
+      "areas": [
+        {
+          "region": "floor",
+          "boundary": [
+            [
+              19,
+              2
+            ],
+            [
+              20,
+              2
+            ],
+            [
+              20,
+              3
+            ],
+            [
+              19,
+              3
+            ]
+          ]
+        }
+      ]
+    }
+  },
+  "start_areas": {
+    "hall": {
+      "region": "floor",
+      "boundary": [
+        [
+          1,
+          1
+        ],
+        [
+          4,
+          1
+        ],
+        [
+          4,
+          4
+        ],
+        [
+          1,
+          4
+        ]
+      ],
+      "initial": {
+        "number": 10
+      },
+      "routes": [
+        {
+          "route": "r",
+          "weight": 1.0
+        }
+      ]
+    }
+  },
+  "waypoints": {
+    "desk": {
+      "areas": [
+        {
+          "region": "floor",
+          "boundary": [
+            [
+              9,
+              1
+            ],
+            [
+              11,
+              1
+            ],
+            [
+              11,
+              4
+            ],
+            [
+              9,
+              4
+            ]
+          ]
+        }
+      ],
+      "waiting_time": {
+        "distribution": "constant",
+        "mean": 5.0
+      }
+    }
+  },
+  "routes": {
+    "r": {
+      "targets": [
+        "desk",
+        "main"
+      ]
+    }
+  }
+}

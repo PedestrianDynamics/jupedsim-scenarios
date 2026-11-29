@@ -8,27 +8,27 @@ nicer table view in notebooks.
 
 from __future__ import annotations
 
+from format_helpers import bare_document
+
 from jupedsim_scenarios import Scenario
 
-SMALL_WKT = "POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))"
+SQUARE = [[0, 0], [1, 0], [1, 1], [0, 1]]
+
+
+def _area(**extra) -> dict:
+    return {"region": "floor", "boundary": SQUARE, **extra}
 
 
 def _scenario() -> Scenario:
-    return Scenario(
-        raw={
-            "exits": {"e0": {}, "e1": {}},
-            "distributions": {
-                "d0": {"parameters": {"number": 20}},
-                "d1": {"parameters": {"number": 5}},
-            },
-            "checkpoints": {"c0": {}},
-            "zones": {"z0": {}, "z1": {}, "z2": {}},
-        },
-        walkable_area_wkt=SMALL_WKT,
-        model_type="CollisionFreeSpeedModel",
-        seed=42,
-        sim_params={"max_simulation_time": 60},
-    )
+    data = bare_document(1, 1)
+    data["exits"] = {"e0": {"areas": [_area()]}, "e1": {"areas": [_area()]}}
+    data["start_areas"] = {
+        "d0": _area(initial={"number": 20}),
+        "d1": _area(arrivals=[{"start": 0, "end": 5, "number": 5}]),
+    }
+    data["waypoints"] = {"c0": {"areas": [_area()]}}
+    data["zones"] = {f"z{i}": {"region": "floor", "speed_factor": 1.0} for i in range(3)}
+    return Scenario(raw=data)
 
 
 def test_repr_is_one_line_and_contains_key_facts():
@@ -38,7 +38,7 @@ def test_repr_is_one_line_and_contains_key_facts():
     assert "seed=42" in r
     assert "agents≈25" in r
     assert "exits=2" in r
-    assert "distributions=2" in r
+    assert "start_areas=2" in r
     assert "waypoints=1" in r
     assert "zones=3" in r
 
@@ -56,7 +56,7 @@ def test_repr_html_is_valid_table_markup():
     assert html.startswith("<table")
     assert html.endswith("</table>")
     assert html.count("<tr>") == html.count("</tr>")
-    for field in ("Model", "Seed", "Exits", "Distributions", "Waypoints", "Zones"):
+    for field in ("Model", "Seed", "Exits", "Start areas", "Waypoints", "Zones"):
         assert f">{field}<" in html
 
 

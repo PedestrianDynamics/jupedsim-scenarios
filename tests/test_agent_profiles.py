@@ -10,6 +10,7 @@ import jupedsim as jps
 import numpy as np
 import pytest
 import shapely
+from format_helpers import corridor_engine_input
 
 import jupedsim_scenarios as js
 from jupedsim_scenarios.population import GROUPS_KEY, allocate_counts
@@ -127,7 +128,7 @@ def _journeyless_area(data):
     ids=["journeys_v2", "journeyless_v2", "fallback"],
 )
 def test_spawned_agents_record_profile(tmp_path, patch):
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
+    data, walkable_wkt = corridor_engine_input()
     data["population_profiles"] = {"a": _profile(0.15), "b": _profile(0.2)}
     params = data["distributions"][KEY]["parameters"]
     params["number"] = 20
@@ -137,7 +138,7 @@ def test_spawned_agents_record_profile(tmp_path, patch):
     path = tmp_path / "config.json"
     path.write_text(json.dumps(data))
 
-    polygon = shapely.from_wkt(data["walkable_area_wkt"])
+    polygon = shapely.from_wkt(walkable_wkt)
     simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     _, _, agent_radii, spawning_info = initialize_simulation_from_json(
         str(path), simulation, SimpleNamespace(polygon=polygon)
@@ -153,10 +154,10 @@ def test_spawned_agents_record_profile(tmp_path, patch):
 
 
 def test_legacy_area_records_none(tmp_path):
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
+    data, walkable_wkt = corridor_engine_input()
     path = tmp_path / "config.json"
     path.write_text(json.dumps(data))
-    polygon = shapely.from_wkt(data["walkable_area_wkt"])
+    polygon = shapely.from_wkt(walkable_wkt)
     simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     _, _, agent_radii, spawning_info = initialize_simulation_from_json(
         str(path), simulation, SimpleNamespace(polygon=polygon)

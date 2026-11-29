@@ -1,80 +1,94 @@
-"""``Scenario.to_json`` / ``save_scenario`` round-trip (R3.2).
+"""``Scenario.to_json`` / ``save_scenario`` round-trip.
 
-R2.1 let users build scenarios in Python via ``add_*``. R3.2 closes
-the loop by providing a documented persistence path — symmetric with
-``load_scenario`` and reusing its self-contained-JSON format so a
-saved scenario can be round-tripped through every supported reader.
+``save_scenario`` mirrors ``load_scenario``: it writes ``scenario.json``
+as a file, into a directory or into a ZIP, and ``load_scenario`` reads
+each of them back unchanged.
 """
 
 from __future__ import annotations
 
 import json
+import zipfile
 
 import pytest
+from format_helpers import bare_document
 
-from jupedsim_scenarios import Scenario, load_scenario, save_scenario
-
-SMALL_WKT = "POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))"
+from jupedsim_scenarios import Scenario, ScenarioFormatError, load_scenario, save_scenario
 
 
 def _scenario() -> Scenario:
-    return Scenario(
-        raw={},
-        walkable_area_wkt=SMALL_WKT,
-        model_type="CollisionFreeSpeedModel",
-        seed=42,
-        sim_params={"max_simulation_time": 60},
-    )
-
-
-def test_to_json_string_form_is_valid_self_contained():
-    s = _scenario()
-    s.add_distribution([(0, 0), (2, 0), (2, 2), (0, 2)], number=15)
+    s = Scenario(raw=bare_document())
+    s.add_start_area([(0, 0), (2, 0), (2, 2), (0, 2)], number=15)
     s.add_exit([(8, 0), (10, 0), (10, 10), (8, 10)])
-    payload = s.to_json()
-    assert isinstance(payload, str)
-    data = json.loads(payload)
-    assert data["walkable_area_wkt"] == SMALL_WKT
-    assert data["config"]["simulation_settings"]["baseSeed"] == 42
-    assert "distributions" in data
-    assert "exits" in data
+    return s
+
+
+def test_to_json_is_the_document():
+    s = _scenario()
+    data = json.loads(s.to_json())
+    assert data == s.raw
+    assert list(data) == list(s.raw)
 
 
 def test_save_scenario_writes_file_and_creates_parent_dir(tmp_path):
     s = _scenario()
     target = tmp_path / "nested" / "scenario.json"
     save_scenario(s, target)
-    assert target.exists()
-    data = json.loads(target.read_text())
-    assert data["walkable_area_wkt"] == SMALL_WKT
+    assert json.loads(target.read_text()) == s.raw
 
 
-def test_save_scenario_module_function(tmp_path):
+def test_save_scenario_into_a_directory(tmp_path):
     s = _scenario()
+    save_scenario(s, tmp_path / "out")
+    assert json.loads((tmp_path / "out" / "scenario.json").read_text()) == s.raw
+    assert load_scenario(tmp_path / "out").raw == s.raw
+
+
+def test_save_scenario_into_a_zip(tmp_path):
+    s = _scenario()
+    target = tmp_path / "export.zip"
+    save_scenario(s, target)
+    with zipfile.ZipFile(target) as zf:
+        assert zf.namelist() == ["scenario.json"]
+    assert load_scenario(target).raw == s.raw
+
+
+def test_save_scenario_validates_before_writing(tmp_path):
+    s = _scenario()
+    s.raw["start_areas"] = {}
+    target = tmp_path / "scenario.json"
+    with pytest.raises(ScenarioFormatError):
+        save_scenario(s, target)
+    assert not target.exists()
+
+
+def test_save_keeps_key_order(tmp_path):
+    s = _scenario()
+    s.raw["editor"] = {"z": 1, "a": 2}
     target = tmp_path / "scenario.json"
     save_scenario(s, target)
-    assert target.exists()
+    loaded = json.loads(target.read_text())
+    assert list(loaded) == list(s.raw)
+    assert list(loaded["editor"]) == ["z", "a"]
 
 
 def test_roundtrip_preserves_scalar_fields(tmp_path):
     s = _scenario()
     s.seed = 1234
     s.max_simulation_time = 120
-    s.sim_params["custom_knob"] = 1.5
+    s.set_model_params(time_gap=1.5)
     target = tmp_path / "s.json"
     save_scenario(s, target)
     loaded = load_scenario(str(target))
     assert loaded.seed == 1234
     assert loaded.max_simulation_time == 120
     assert loaded.model_type == "CollisionFreeSpeedModel"
-    assert loaded.sim_params["custom_knob"] == 1.5
+    assert loaded.sim_params["time_gap"] == 1.5
 
 
 def test_roundtrip_preserves_additive_ops(tmp_path):
-    s = _scenario()
-    did = s.add_distribution(
-        [(0, 0), (2, 0), (2, 2), (0, 2)], number=20, desired_speed=1.4
-    )
+    s = Scenario(raw=bare_document())
+    did = s.add_start_area([(0, 0), (2, 0), (2, 2), (0, 2)], number=20, desired_speed=1.4)
     eid = s.add_exit([(8, 0), (10, 0), (10, 10), (8, 10)], max_throughput=1.5)
     zid = s.add_zone([(4, 4), (6, 4), (6, 6), (4, 6)], speed_factor=0.5)
     sid = s.add_waypoint([(5, 5), (6, 5), (6, 6), (5, 6)], waiting_time=3.0)
@@ -83,49 +97,35 @@ def test_roundtrip_preserves_additive_ops(tmp_path):
     save_scenario(s, target)
     loaded = load_scenario(str(target))
 
-    assert did in loaded.distributions
-    assert loaded.distributions[did]["parameters"]["number"] == 20
-    assert loaded.distributions[did]["parameters"]["desired_speed"] == 1.4
-    assert eid in loaded.exits
+    assert loaded.start_areas[did]["initial"] == {"number": 20}
+    profile = loaded.raw["agent_profiles"][loaded.start_areas[did]["profiles"][0]["profile"]]
+    assert profile["desired_speed"]["mean"] == 1.4
     assert loaded.exits[eid]["max_throughput"] == 1.5
-    assert zid in loaded.zones
     assert loaded.zones[zid]["speed_factor"] == 0.5
-    assert sid in loaded.waypoints
-    assert loaded.waypoints[sid]["waiting_time"] == 3.0
+    assert loaded.waypoints[sid]["waiting_time"] == {"distribution": "constant", "mean": 3.0}
 
 
 def test_roundtrip_via_to_json_string(tmp_path):
-    # Mid-pipeline: serialize to a string, persist somewhere unusual,
-    # later re-hydrate via load_scenario.
     s = _scenario()
-    s.add_distribution([(0, 0), (1, 0), (1, 1)], number=5)
-    payload = s.to_json()
     target = tmp_path / "from_string.json"
-    target.write_text(payload, encoding="utf-8")
+    target.write_text(s.to_json(), encoding="utf-8")
     loaded = load_scenario(str(target))
-    assert loaded.distributions[next(iter(loaded.distributions))][
-        "parameters"
-    ]["number"] == 5
+    assert loaded.start_areas[next(iter(loaded.start_areas))]["initial"]["number"] == 15
 
 
 def test_to_json_raises_on_non_serializable_raw_value():
-    # Copilot PR #40 review: to_json must NOT silently stringify
-    # unsupported types via default=str. Anything that isn't
-    # JSON-serializable should raise TypeError at save time so the
-    # mistake surfaces immediately instead of producing a "round-trip"
-    # that lies about what survived.
+    # to_json must not stringify unsupported types; the mistake surfaces
+    # at save time instead of a round trip that lies about what survived.
     class _NotJsonable:
         pass
 
     s = _scenario()
-    s.sim_params["bad"] = _NotJsonable()
+    s.raw["editor"] = {"bad": _NotJsonable()}
     with pytest.raises(TypeError):
         s.to_json()
 
 
 def test_loaded_scenario_runs_after_roundtrip(corridor_scenario, tmp_path):
-    # End-to-end: an existing scenario (with journeys etc.) roundtrips
-    # through save_scenario + load_scenario and still simulates.
     pytest.importorskip("jupedsim")
     from jupedsim_scenarios import run_scenario
 

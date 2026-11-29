@@ -7,7 +7,8 @@ scientists building and sweeping scenarios actually want.
 """
 
 from .agent_parameters import AgentParameterError, validate_agent_parameters
-from .capacity import PRACTICAL_PACKING_FACTOR, max_agents_for_distribution
+from .capacity import PRACTICAL_PACKING_FACTOR, max_agents_for_start_area
+from .format_v3 import ScenarioFormatError, validate
 from .local import run_local
 from .population import (
     PopulationMixError,
@@ -38,6 +39,7 @@ __all__ = [
     "PopulationMixError",
     "CapacityError",
     "Scenario",
+    "ScenarioFormatError",
     "ScenarioResult",
     "ScenarioRunner",
     "SweepResult",
@@ -45,7 +47,7 @@ __all__ = [
     "allocate_counts",
     "load_population_presets",
     "load_scenario",
-    "max_agents_for_distribution",
+    "max_agents_for_start_area",
     "run_local",
     "run_scenario",
     "run_sweep",
@@ -54,5 +56,6 @@ __all__ = [
     "sample_flow_arrival_with_profile",
     "save_scenario",
     "scale_agents",
+    "validate",
     "validate_agent_parameters",
 ]

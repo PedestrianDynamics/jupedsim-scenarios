@@ -1,4 +1,4 @@
-"""``Scenario.exits/distributions/waypoints/zones`` return read-only views.
+"""``Scenario.exits/start_areas/waypoints/zones/routes`` return read-only views.
 
 Top-level mutation (adding or removing entries via the property) raises
 ``TypeError`` so callers can't bypass the setters' invariants. The
@@ -9,54 +9,46 @@ setters write through.
 from __future__ import annotations
 
 import pytest
+from format_helpers import read_valid
 
 from jupedsim_scenarios import Scenario
 
-SMALL_WKT = "POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))"
-
 
 def _scenario() -> Scenario:
-    return Scenario(
-        raw={
-            "exits": {"e0": {"coordinates": []}},
-            "distributions": {"d0": {"parameters": {"number": 1}, "coordinates": []}},
-            "checkpoints": {"c0": {"waiting_time": 0.0, "coordinates": []}},
-            "zones": {"z0": {"speed_factor": 1.0, "coordinates": []}},
-        },
-        walkable_area_wkt=SMALL_WKT,
-        model_type="CollisionFreeSpeedModel",
-        seed=42,
-        sim_params={"max_simulation_time": 60},
-    )
+    data = read_valid("waiting_corridor")
+    data["zones"] = {"z0": {"region": "floor", "speed_factor": 1.0}}
+    return Scenario(raw=data)
 
 
 @pytest.mark.parametrize(
-    "attr,key,payload",
+    "attr,key",
     [
-        ("exits", "e1", {}),
-        ("distributions", "d1", {}),
-        ("waypoints", "c1", {}),
-        ("zones", "z1", {}),
+        ("exits", "e1"),
+        ("start_areas", "d1"),
+        ("waypoints", "c1"),
+        ("zones", "z1"),
+        ("routes", "r1"),
+        ("regions", "upper"),
     ],
 )
-def test_view_rejects_top_level_mutation(attr, key, payload):
+def test_view_rejects_top_level_mutation(attr, key):
     s = _scenario()
     with pytest.raises(TypeError):
-        getattr(s, attr)[key] = payload
+        getattr(s, attr)[key] = {}
 
 
 def test_nested_dicts_remain_mutable():
     s = _scenario()
     # Setters reach inside; that path must keep working.
-    s.distributions["d0"]["parameters"]["number"] = 9
-    assert s.raw["distributions"]["d0"]["parameters"]["number"] == 9
+    s.start_areas["hall"]["initial"]["number"] = 9
+    assert s.raw["start_areas"]["hall"]["initial"]["number"] == 9
 
 
 def test_setters_still_function():
     s = _scenario()
-    s.set_agent_count("d0", 5)
+    s.set_initial_count("hall", 5)
     s.set_zone_speed_factor("z0", 2.0)
-    s.set_waypoint_waiting_time("c0", 3.0)
-    assert s.distributions["d0"]["parameters"]["number"] == 5
+    s.set_waypoint_waiting_time("desk", 3.0)
+    assert s.start_areas["hall"]["initial"] == {"number": 5}
     assert s.zones["z0"]["speed_factor"] == 2.0
-    assert s.waypoints["c0"]["waiting_time"] == 3.0
+    assert s.waypoints["desk"]["waiting_time"]["mean"] == 3.0

@@ -1,0 +1,283 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://www.jupedsim.org/schemas/scenario/v3.json",
+  "title": "JuPedSim scenario, format version 3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["format_version", "geometry", "simulation", "model", "start_areas"],
+  "properties": {
+    "format_version": {"const": 3},
+    "geometry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["regions"],
+      "properties": {
+        "regions": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/region"}},
+        "connectors": {"type": "array", "items": {"$ref": "#/$defs/connector"}}
+      }
+    },
+    "simulation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["seed", "dt", "max_time"],
+      "properties": {
+        "seed": {"type": "integer", "minimum": 0, "maximum": 2147483647},
+        "dt": {"type": "number", "exclusiveMinimum": 0},
+        "max_time": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "model": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "enum": [
+            "CollisionFreeSpeedModelTordeux2016",
+            "CollisionFreeSpeedModel",
+            "MotivationCollisionFreeSpeedModel",
+            "GeneralizedCentrifugalForceModel",
+            "SocialForceModel",
+            "AnticipationVelocityModel",
+            "WarpDriverModel"
+          ]
+        },
+        "parameters": {"$ref": "#/$defs/number_map"},
+        "agent_defaults": {"$ref": "#/$defs/number_map"}
+      }
+    },
+    "agent_profiles": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/profile"}
+    },
+    "exits": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/exit"}
+    },
+    "waypoints": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/waypoint"}
+    },
+    "zones": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/zone"}
+    },
+    "start_areas": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {"$ref": "#/$defs/start_area"}
+    },
+    "routes": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/route"}
+    },
+    "editor": {"type": "object"}
+  },
+  "$defs": {
+    "id": {"type": "string", "minLength": 1},
+    "point": {
+      "type": "array",
+      "items": {"type": "number"},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "polygon": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/point"},
+      "minItems": 3
+    },
+    "edge": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/point"},
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "number_map": {
+      "type": "object",
+      "additionalProperties": {"type": "number"}
+    },
+    "distribution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["distribution", "mean"],
+      "properties": {
+        "distribution": {"enum": ["constant", "gaussian"]},
+        "mean": {"type": "number"},
+        "std": {"type": "number", "minimum": 0}
+      },
+      "if": {"properties": {"distribution": {"const": "gaussian"}}},
+      "then": {"required": ["std"]}
+    },
+    "waiting_time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["distribution", "mean"],
+      "properties": {
+        "distribution": {"enum": ["constant", "gaussian"]},
+        "mean": {"type": "number", "minimum": 0},
+        "std": {"type": "number", "minimum": 0}
+      }
+    },
+    "premovement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["distribution", "a", "b"],
+      "properties": {
+        "distribution": {"enum": ["gamma", "lognormal", "weibull", "uniform"]},
+        "a": {"type": "number"},
+        "b": {"type": "number"},
+        "seed": {"type": ["integer", "null"]}
+      },
+      "allOf": [
+        {"if": {"properties": {"distribution": {"const": "gamma"}}}, "then": {"properties": {"a": {"exclusiveMinimum": 0}, "b": {"exclusiveMinimum": 0}}}},
+        {"if": {"properties": {"distribution": {"const": "lognormal"}}}, "then": {"properties": {"b": {"minimum": 0}}}},
+        {"if": {"properties": {"distribution": {"const": "weibull"}}}, "then": {"properties": {"a": {"exclusiveMinimum": 0}, "b": {"exclusiveMinimum": 0}}}},
+        {"if": {"properties": {"distribution": {"const": "uniform"}}}, "then": {"properties": {"a": {"minimum": 0}}}}
+      ]
+    },
+    "region": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "height", "boundary"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "name": {"type": "string"},
+        "height": {"type": "number"},
+        "boundary": {"$ref": "#/$defs/polygon"},
+        "holes": {"type": "array", "items": {"$ref": "#/$defs/polygon"}}
+      }
+    },
+    "connector": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "from", "from_edge", "to", "to_edge"],
+      "properties": {
+        "id": {"$ref": "#/$defs/id"},
+        "from": {"$ref": "#/$defs/id"},
+        "from_edge": {"$ref": "#/$defs/edge"},
+        "to": {"$ref": "#/$defs/id"},
+        "to_edge": {"$ref": "#/$defs/edge"}
+      }
+    },
+    "area": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["region", "boundary"],
+      "properties": {
+        "region": {"$ref": "#/$defs/id"},
+        "boundary": {"$ref": "#/$defs/polygon"}
+      }
+    },
+    "areas": {
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/area"}
+    },
+    "exit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["areas"],
+      "properties": {
+        "areas": {"$ref": "#/$defs/areas"},
+        "max_throughput": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "waypoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["areas"],
+      "properties": {
+        "areas": {"$ref": "#/$defs/areas"},
+        "waiting_time": {"$ref": "#/$defs/waiting_time"},
+        "max_throughput": {"type": "number", "exclusiveMinimum": 0}
+      },
+      "not": {"required": ["waiting_time", "max_throughput"]}
+    },
+    "zone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["region", "speed_factor"],
+      "properties": {
+        "region": {"$ref": "#/$defs/id"},
+        "boundary": {"$ref": "#/$defs/polygon"},
+        "speed_factor": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": {"$ref": "#/$defs/distribution"}
+    },
+    "initial": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["number"],
+          "properties": {"number": {"type": "integer", "minimum": 1}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["density"],
+          "properties": {"density": {"type": "number", "exclusiveMinimum": 0}}
+        }
+      ]
+    },
+    "arrival_window": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end", "number"],
+      "properties": {
+        "start": {"type": "number", "minimum": 0},
+        "end": {"type": "number", "minimum": 0},
+        "number": {"type": "integer", "minimum": 1},
+        "strict": {"type": "boolean"}
+      }
+    },
+    "start_area": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["region", "boundary"],
+      "properties": {
+        "region": {"$ref": "#/$defs/id"},
+        "boundary": {"$ref": "#/$defs/polygon"},
+        "profiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["profile", "share"],
+            "properties": {
+              "profile": {"$ref": "#/$defs/id"},
+              "share": {"type": "number", "exclusiveMinimum": 0}
+            }
+          }
+        },
+        "initial": {"$ref": "#/$defs/initial"},
+        "arrivals": {"type": "array", "items": {"$ref": "#/$defs/arrival_window"}},
+        "premovement": {"$ref": "#/$defs/premovement"},
+        "routes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["route", "weight"],
+            "properties": {
+              "route": {"$ref": "#/$defs/id"},
+              "weight": {"type": "number", "exclusiveMinimum": 0}
+            }
+          }
+        }
+      },
+      "anyOf": [{"required": ["initial"]}, {"required": ["arrivals"]}]
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["targets"],
+      "properties": {
+        "targets": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/id"}}
+      }
+    }
+  }
+}

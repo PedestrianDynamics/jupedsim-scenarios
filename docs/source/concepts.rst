@@ -40,7 +40,9 @@ Scenario — the mutable plan
 
 A :py:class:`~jupedsim_scenarios.Scenario` is the in-memory
 representation of one simulation setup: geometry, agents, routes,
-solver settings, seed, and time limits.
+solver settings, seed, and time limits. It holds one scenario document
+in format version 3 as ``scenario.raw``; :doc:`format` describes its
+keys.
 
 It is **mutable**. Every ``add_*`` / ``remove_*`` / ``set_*`` call,
 and every direct attribute assignment, changes the instance in place:
@@ -70,13 +72,13 @@ Inspecting the plan
 ===================
 
 ``scenario.plot()`` draws the walkable area with labelled
-distributions, exits, zones, and checkpoints. It needs matplotlib,
+start areas, exits, zones, and waypoints. It needs matplotlib,
 which comes with the ``viz`` extra. Two arguments turn it
 into a before/after view of a run:
 
 - ``show_routes=True`` (the default) overlays each route as curved
-  arrows in the order of its targets. Both schema versions are read,
-  so current web-editor exports (``journeys_v2``) show routes too.
+  arrows in the order of its targets, as listed in the file's
+  ``routes`` section.
 - ``trajectories=`` takes a ``ScenarioResult`` (or a PedPy
   ``TrajectoryData``) and draws the agent paths from a completed run
   on top of the plan. Use ``show_trajectories=False`` to force it off.
@@ -152,29 +154,27 @@ save/reload pattern.
 Per-area agent parameters
 =========================
 
-A spawn area can override per-agent model fields (for example
-``time_gap`` or ``strength_neighbor_repulsion``) without touching the
-global settings. Pass ``agent_parameter_overrides`` to
-:py:meth:`~jupedsim_scenarios.Scenario.set_agent_params`, shaped
-``{model_type: {field: value}}``. Only the entry for the active model
-applies; a value of ``None`` removes a field's override, and an area
-without overrides inherits the global settings.
+A start area takes the radius and desired speed of its agents from
+the agent profiles it lists (see :doc:`format`).
+:py:meth:`~jupedsim_scenarios.Scenario.set_agent_params` writes them to
+the start area's own profile; a profile shared with other start areas
+is copied first. It writes only the fields it is given, so the others
+keep following ``model.agent_defaults``. If the area had no profile
+and ``model.agent_defaults`` lacks radius or desired speed, the value
+the area used so far (0.2 m, 1.2 m/s) is added there.
 
 .. code-block:: python
 
-    scenario.set_agent_params(
-        0,
-        agent_parameter_overrides={
-            "CollisionFreeSpeedModelV2": {"time_gap": 0.5},
-        },
-    )
+    scenario.set_agent_params(0, radius=0.18, desired_speed=1.4)
 
-``radius`` and ``desired_speed`` are not overridable here; use their own
-keys. Initial placement and flow spawning resolve the same values. An
-invalid override, or an inherited setting outside the field's bounds,
-raises :py:class:`~jupedsim_scenarios.AgentParameterError` before any
-agent is placed. If a sweep changes a global default that a spawn area
-overrides, the sweep logs a warning, because the area keeps its value.
+Other per-agent model fields (for example ``time_gap``) apply to all
+agents through ``model.agent_defaults``; set them with
+:py:meth:`~jupedsim_scenarios.Scenario.set_model_params`. A profile may
+hold such a field in the file, but the library rejects it when the
+scenario runs: per-area model fields do not run yet. Initial placement
+and arrivals resolve the same values. A setting outside the field's
+bounds raises :py:class:`~jupedsim_scenarios.AgentParameterError` before
+any agent is placed.
 
 Where each object lives
 =======================

@@ -136,7 +136,7 @@ base = load_scenario(str(ASSET))
 sweep_n = run_sweep(
     base,
     axes={"num_agents": [30, 40, 50]},
-    apply={"num_agents": lambda s, n: s.set_agent_count("jps-distributions_0", n)},
+    apply={"num_agents": lambda s, n: s.set_initial_count("jps-distributions_0", n)},
     seeds=range(100, 100 + SEEDS_PER_COND),
     workers=WORKERS,
 )
@@ -174,7 +174,7 @@ and a side-by-side trajectory snapshot per model.
 code("""
 MODELS = [
     "SocialForceModel",
-    "CollisionFreeSpeedModel",
+    "CollisionFreeSpeedModelTordeux2016",
     "WarpDriverModel",
 ]
 
@@ -233,8 +233,8 @@ switch to `run_sweep_from_factory`: each trial gets a freshly-built
 scenario from our factory function.
 
 The bottleneck opening in the default scenario sits between
-`y = 2.5` and `y = 3.5` (width 1.0 m). We rewrite the WKT to vary it,
-centred on `y = 3.0`.
+`y = 2.5` and `y = 3.5` (width 1.0 m). We rewrite the hole of the floor
+region to vary it, centred on `y = 3.0`.
 
 We plot two curves per model:
 
@@ -244,8 +244,9 @@ We plot two curves per model:
   linear fit `J = 1.9·b` reported in Fig. 4 of
   [Seyfried et al., *Enhanced empirical data for the fundamental diagram and the flow through bottlenecks*](https://arxiv.org/pdf/1007.4058).
 
-Watch the `CollisionFreeSpeedModel` point at `b = 0.8 m`: agents clog
-and only a fraction evacuates before the (raised) simulation cap fires.
+Watch the `CollisionFreeSpeedModelTordeux2016` points at `b = 0.8 m`, and at
+`b = 1.0 m` for one of the two seeds: agents clog and only a fraction
+evacuates before the (raised) simulation cap fires.
 Different models cope with the same narrow geometry differently — a
 useful reminder that "which model" is itself a parameter worth sweeping.
 """)
@@ -254,7 +255,7 @@ code("""
 WIDTHS = [0.8, 1.0, 1.2, 1.4, 1.6]
 MODELS_2D = [
     "SocialForceModel",
-    "CollisionFreeSpeedModel",
+    "CollisionFreeSpeedModelTordeux2016",
     "WarpDriverModel",
 ]
 
@@ -267,17 +268,15 @@ def bottleneck_factory(params):
     w = params["width"]
     y_lo, y_hi = 3.0 - w / 2, 3.0 + w / 2
     # Start from an independent copy of the base scenario, then mutate
-    # in place. Rewriting the inner ring of the walkable polygon moves
-    # the bottleneck opening (the gap at x in [15, 15.2]) to the
-    # requested width; reassigning .walkable_area_wkt re-parses the
-    # shapely cache automatically.
+    # in place. Rewriting the hole of the floor region moves the
+    # bottleneck opening (the gap at x in [15, 15.2]) to the requested
+    # width.
     s = BASE_2D.copy()
-    s.walkable_area_wkt = (
-        "POLYGON((20 7, 20 -1, -1 -1, -1 7, 20 7), "
-        f"(15.2 {y_hi}, 15.2 6.199999999999999, -0.2 6.199999999999999, "
-        f"-0.2 -0.2, 15.2 -0.2, 15.2 {y_lo}, 15 {y_lo}, "
-        f"15 2.0000000000000002e-16, 0 0, 0 6, 15 6, 15 {y_hi}, 15.2 {y_hi}))"
-    )
+    s.raw["geometry"]["regions"][0]["holes"] = [[
+        [15.2, y_hi], [15.2, 6.199999999999999], [-0.2, 6.199999999999999],
+        [-0.2, -0.2], [15.2, -0.2], [15.2, y_lo], [15, y_lo],
+        [15, 2.0000000000000002e-16], [0, 0], [0, 6], [15, 6], [15, y_hi],
+    ]]
     s.model_type = params["model"]
     # Narrow widths can clog hard (especially CFM at b = 0.8 m, which
     # still hits the cap — see plot). 900 s gives the better-behaved
@@ -305,7 +304,7 @@ print(agg2)
 code("""
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.5))
 colors = {"SocialForceModel": "#1f6feb",
-          "CollisionFreeSpeedModel": "#2da44e",
+          "CollisionFreeSpeedModelTordeux2016": "#2da44e",
           "WarpDriverModel": "#bf8700"}
 
 for model in MODELS_2D:

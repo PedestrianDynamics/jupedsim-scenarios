@@ -8,6 +8,7 @@ jupedsim-scenarios
 
    Getting started <notebooks/bottleneck_tutorial>
    Concepts <concepts>
+   Scenario file format <format>
    Choosing an entrypoint <choosing_an_entrypoint>
    How-tos <howtos>
    Cookbook <cookbook>
@@ -50,8 +51,8 @@ editor. The trajectories it writes are analysed with
 Where the main :doc:`jupedsim package <jupedsim:index>` exposes the
 simulation primitives (geometry, agents, models, routes),
 ``jupedsim-scenarios`` operates one level up: it consumes a scenario
-**as exported from the web editor** — a JSON config plus a WKT geometry,
-packaged as a zip — and gives you:
+**as exported from the web editor** — one ``scenario.json`` in format
+version 3 (see :doc:`format`), often packaged as a zip — and gives you:
 
 - :py:func:`~jupedsim_scenarios.run_scenario` — run one scenario, get
   back a :py:class:`~jupedsim_scenarios.ScenarioResult` with metrics
@@ -112,6 +113,7 @@ Where to next
 - :doc:`concepts` — the object model: ``Scenario`` (mutable),
   ``ScenarioResult`` (owns a temp trajectory file), ``SweepResult``
   (savable artifact).
+- :doc:`format` — every key of ``scenario.json``.
 - :doc:`choosing_an_entrypoint` — decision table mapping goals to
   API calls.
 - :doc:`troubleshooting` — common pitfalls and their fixes.

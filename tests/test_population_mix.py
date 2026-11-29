@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import jupedsim as jps
 import pytest
 import shapely
+from format_helpers import corridor_engine_input
 
 from jupedsim_scenarios import PopulationMixError, load_population_presets
 from jupedsim_scenarios.population import (
@@ -181,14 +182,14 @@ def test_presets_load():
 
 
 def test_initialize_raises_before_placement(tmp_path):
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
+    data, walkable_wkt = corridor_engine_input()
     data["population_profiles"] = {"a": _profile(), "b": _profile()}
     params = data["distributions"][KEY]["parameters"]
     params["population_mix"] = _mix(70, 20)
     config_path = tmp_path / "config.json"
     config_path.write_text(json.dumps(data))
 
-    polygon = shapely.from_wkt(data["walkable_area_wkt"])
+    polygon = shapely.from_wkt(walkable_wkt)
     simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     with pytest.raises(PopulationMixError, match="total 90 %"):
         initialize_simulation_from_json(
@@ -202,19 +203,16 @@ def test_initialize_raises_before_placement(tmp_path):
 # -- direct setters on a mix area -------------------------------------------
 
 MIX_PROFILE = {
-    "desired_speed": {"mean": 1.2, "std": None, "distribution": "constant"},
-    "radius": {"mean": 0.3, "std": None, "distribution": "constant"},
+    "desired_speed": {"mean": 1.2, "distribution": "constant"},
+    "radius": {"mean": 0.3, "distribution": "constant"},
 }
-OWNED_MSG = (
-    "radius and desired speed come from population_mix; "
-    "remove the mix to set them directly"
-)
+OWNED_MSG = "radius and desired speed come from its 2 profiles"
 
 
 def _mix_scenario(corridor_scenario):
-    corridor_scenario.raw["population_profiles"] = {"a": MIX_PROFILE}
-    params = corridor_scenario.distributions[KEY]["parameters"]
-    params["population_mix"] = [{"profile": "a", "share": 100}]
+    corridor_scenario.raw["agent_profiles"] = {"a": MIX_PROFILE, "b": MIX_PROFILE}
+    area = corridor_scenario.start_areas[KEY]
+    area["profiles"] = [{"profile": "a", "share": 1}, {"profile": "b", "share": 1}]
     return corridor_scenario
 
 
@@ -238,5 +236,5 @@ def test_set_agent_params_rejects_owned_keys_on_mix_area(corridor_scenario, kwar
 
 def test_set_agent_params_other_keys_work_on_mix_area(corridor_scenario):
     scenario = _mix_scenario(corridor_scenario)
-    scenario.set_agent_params(0, number=7)
-    assert scenario.distributions[KEY]["parameters"]["number"] == 7
+    scenario.set_initial_count(0, 7)
+    assert scenario.start_areas[KEY]["initial"] == {"number": 7}

@@ -158,21 +158,6 @@ def resolve_groups(mix: list, profiles: dict) -> list[dict]:
     return [_group(item, profiles[item["profile"]]) for item in mix]
 
 
-_OWNED_PREFIXES = ("radius", "desired_speed", "v0")
-
-
-def reject_mix_owned_params(key: str, entry: dict, kwargs: dict) -> None:
-    """Refuse direct radius or speed settings on an area that has a mix."""
-    if not _area_params(entry).get(MIX_KEY):
-        return
-    if not any(name.startswith(_OWNED_PREFIXES) for name in kwargs):
-        return
-    raise PopulationMixError(
-        f"{_area_label(key, entry)}: radius and desired speed come from "
-        "population_mix; remove the mix to set them directly"
-    )
-
-
 def attach_population_groups(data: dict) -> None:
     """Rebuild :data:`GROUPS_KEY` on every area from its current mix."""
     profiles = data.get("population_profiles") or {}

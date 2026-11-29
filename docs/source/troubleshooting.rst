@@ -116,16 +116,23 @@ trajectory files with PedPy, see
 ``load_scenario`` fails on my file
 ==================================
 
-``load_scenario`` accepts three input shapes:
+``load_scenario`` reads a scenario in format version 3 (see
+:doc:`format`) from three input shapes:
 
-- A ZIP archive exported from the web editor.
-- A directory containing ``<name>.json`` plus ``<name>.wkt``.
-- A single self-contained JSON file with ``walkable_area_wkt``
-  embedded as a string.
+- A ``scenario.json`` file.
+- A directory containing ``scenario.json``.
+- A ZIP archive holding ``scenario.json``, as exported from the web
+  editor.
 
-If you have a bare ``.json`` without an embedded WKT geometry, the
-loader cannot reconstruct the geometry — point it at the directory
-or zip that holds the matching ``.wkt`` file.
+It validates the file first and raises
+:py:class:`~jupedsim_scenarios.ScenarioFormatError` at the first rule
+the file breaks; the message starts with the path of the entry, for
+example ``start_areas.office.initial.number``.
+
+A file of the old format (``distributions``, ``journeys_v2`` and a
+separate ``geometry.wkt``) is not loaded; the error names
+``format_version``. Open the file in the web editor, which converts it,
+and download it again. See :ref:`format-old-files`.
 
 Sphinx docs build fails on notebook execution
 =============================================

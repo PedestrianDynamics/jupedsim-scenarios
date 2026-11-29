@@ -1,4 +1,4 @@
-"""``dt`` falls back to ``simulationParams.dt`` when the argument is None."""
+"""``dt`` falls back to ``simulation.dt`` when the argument is None."""
 
 from __future__ import annotations
 
@@ -40,6 +40,6 @@ def test_explicit_dt_overrides_config():
 def test_invalid_config_dt_raises():
     pytest.importorskip("jupedsim")
     scenario = load_scenario(str(FIXTURE))
-    scenario.sim_params["dt"] = -1
+    scenario.raw["simulation"]["dt"] = -1
     with pytest.raises(ValueError, match="dt"):
         run_scenario(scenario, seed=1)

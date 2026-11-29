@@ -16,7 +16,6 @@ the opaque index.
 
 from __future__ import annotations
 
-import json
 import pathlib
 
 import pytest
@@ -29,32 +28,25 @@ def overcrowded_scenario():
     """Same geometry as the corridor fixture, but the start area is asked
     to hold ten thousand agents — guaranteed to fail at placement.
 
-    We strip ``journeys_v2`` and ``journey_weights`` so the dispatcher in
+    We drop the routes so the dispatcher in
     ``initialize_simulation_from_json`` routes to
     ``_initialize_with_fallback`` (the legacy path whose error messages
-    are the subject of this regression). The journey-v2 path
+    are the subject of this regression). The routed path
     (``_add_agents``) already reports ``dist_key`` correctly; keeping the
-    journey-v2 wiring on would make this test pass vacuously without
-    exercising the fixed code.
+    routes would make this test pass vacuously without exercising the
+    fixed code. ``test_scenario_v3`` checks the same message with a v3 id
+    that differs from the engine's.
     """
     pytest.importorskip("jupedsim")
-    from jupedsim_scenarios import Scenario
+    from jupedsim_scenarios import load_scenario
 
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
-    data["distributions"]["jps-distributions_0"]["parameters"]["number"] = 10000
+    scenario = load_scenario(FIXTURES / "corridor_simple.json")
+    area = scenario.start_areas["jps-distributions_0"]
+    area["initial"]["number"] = 10000
     # Force the dispatcher down the fallback path:
-    data.pop("journeys_v2", None)
-    data["distributions"]["jps-distributions_0"].pop("journey_weights", None)
-
-    sim_params = data["config"]["simulation_settings"]["simulationParams"]
-    return Scenario(
-        raw=data,
-        walkable_area_wkt=data["walkable_area_wkt"],
-        model_type=sim_params["model_type"],
-        seed=data["seed"],
-        sim_params=dict(sim_params),
-        source_path=str(FIXTURES / "corridor_simple.json"),
-    )
+    area.pop("routes")
+    scenario.raw.pop("routes")
+    return scenario
 
 
 def test_placement_failure_names_the_distribution_id(overcrowded_scenario):

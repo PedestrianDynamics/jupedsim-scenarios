@@ -18,10 +18,10 @@ assert on.
 
 from __future__ import annotations
 
-import json
 import pathlib
 
 import pytest
+from format_helpers import corridor_engine_input, engine_runner
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -31,17 +31,17 @@ CHECKPOINT_CENTROID = (10.0, 2.5)
 
 
 def _scenario_with_checkpoint():
-    """Corridor fixture plus one speed-factor checkpoint and no journeys, so
-    ``_build_fallback_checkpoint_chain`` makes the checkpoint the first hop
-    for every agent.
+    """Corridor engine input plus one speed-factor checkpoint and no journeys,
+    so ``_build_fallback_checkpoint_chain`` makes the checkpoint the first hop
+    for every agent. v3 cannot express this path: its translation drops every
+    waypoint no route names.
 
     The checkpoint has to carry behavior — an inert one is no longer chained
     (#76). ``speed_factor`` keeps ``waiting_time`` at 0, so the stage is still
     transit and the expected target is still the centroid."""
     pytest.importorskip("jupedsim")
-    from jupedsim_scenarios import Scenario
 
-    data = json.loads((FIXTURES / "corridor_simple.json").read_text())
+    data, walkable_wkt = corridor_engine_input()
     data["checkpoints"] = {
         CHECKPOINT_ID: {
             "type": "polygon",
@@ -52,25 +52,14 @@ def _scenario_with_checkpoint():
         }
     }
 
-    data.pop("journeys_v2", None)
+    data["journeys_v2"] = []
     data["distributions"]["jps-distributions_0"].pop("journey_weights", None)
-
-    sim_params = data["config"]["simulation_settings"]["simulationParams"]
-    return Scenario(
-        raw=data,
-        walkable_area_wkt=data["walkable_area_wkt"],
-        model_type=sim_params["model_type"],
-        seed=data["seed"],
-        sim_params=dict(sim_params),
-        source_path=str(FIXTURES / "corridor_simple.json"),
-    )
+    return data, walkable_wkt
 
 
 def test_first_hop_target_is_the_transit_centroid():
-    from jupedsim_scenarios import ScenarioRunner
-
     scenario = _scenario_with_checkpoint()
-    with ScenarioRunner(scenario, seed=42) as runner:
+    with engine_runner(*scenario, seed=42) as runner:
         wait_info = dict(runner._spawning_info["agent_wait_info"])
 
     chained = {
