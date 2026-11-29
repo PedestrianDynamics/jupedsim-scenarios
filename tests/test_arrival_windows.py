@@ -86,6 +86,18 @@ def test_blocked_arrival_waits_and_never_comes_early():
     assert any(c > d + 0.5 for c, d in zip(created, due, strict=False))
 
 
+def test_arrivals_still_waiting_at_max_time_are_not_counted():
+    pytest.importorskip("jupedsim")
+    data = slow_one_agent_area([{"start": 0, "end": 6, "number": 6}])
+    data["simulation"]["max_time"] = 10.0
+    result = run_scenario(scenario_from(data), seed=1)
+    try:
+        assert result.total_agents < 6
+        assert result.total_agents == result.trajectory_dataframe()["id"].nunique()
+    finally:
+        result.cleanup()
+
+
 def test_strict_window_fails_when_blocked_at_its_due_time():
     pytest.importorskip("jupedsim")
     arrivals = [{"start": 0, "end": 4, "number": 4, "strict": True}]
