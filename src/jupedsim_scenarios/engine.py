@@ -33,7 +33,7 @@ import jupedsim as jps
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
-from .agents import StartArea, check_profile_fields, initial_number, stream_seed
+from .agents import StartArea, check_agent_fields, initial_number, stream_seed
 from .arrivals import Arrivals
 from .behaviours import Holds
 from .engine_input import _translate_model
@@ -83,7 +83,7 @@ class Engine:
     def __init__(self, data: dict, *, seed: int | None, dt: float | None, writer) -> None:
         validate(data)
         _reject_unsupported(data)
-        check_profile_fields(data)
+        check_agent_fields(data)
         self._data = data
         self.seed: int = seed if seed is not None else int(data["simulation"]["seed"])
         self._max_time = float(data["simulation"]["max_time"])

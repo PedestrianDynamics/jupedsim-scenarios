@@ -204,6 +204,16 @@ def test_strict_spacing_is_checked_against_the_time_step_of_the_run():
         run_scenario(Scenario(data), engine="native", dt=0.1)
 
 
+def test_a_strict_window_of_exactly_one_arrival_per_step_runs():
+    # 0.29 / 29 is 0.009999999999999998 in floating point, one step of 0.01 s.
+    data = read_valid("two_windows")
+    data["start_areas"]["source"]["boundary"] = _rect(1, 0.5, 9, 4.5)
+    data["start_areas"]["source"]["arrivals"] = [
+        {"start": 0, "end": 0.29, "number": 29, "strict": True}
+    ]
+    assert len(_creation_times(data, until=0.5)) == 29
+
+
 def _routed_arrivals(arrivals, boundary=None):
     """waiting_corridor (a start area with a route) with arrivals only."""
     data = read_valid("waiting_corridor")
@@ -501,6 +511,31 @@ def test_a_profile_field_the_model_does_not_have_names_itself(field, message):
     with pytest.raises(ScenarioFormatError, match=message) as caught:
         run_scenario(Scenario(data), engine="native")
     assert caught.value.path == f"agent_profiles.plain.{field}"
+
+
+@pytest.mark.parametrize(
+    ("time_gap", "area_spec"),
+    [
+        (_constant(0.05), {"initial": {"number": 3}}),
+        (_constant(0.05), {"arrivals": [{"start": 2, "end": 4, "number": 2}]}),
+        ({"distribution": "gaussian", "mean": -1.0, "std": 0.01}, {"initial": {"number": 3}}),
+    ],
+    ids=["constant-initial", "constant-arrivals", "gaussian-mean"],
+)
+def test_a_profile_field_out_of_range_is_rejected_at_set_up(time_gap, area_spec):
+    data = _profile_with_time_gap(area_spec)
+    data["agent_profiles"]["careful"]["time_gap"] = time_gap
+    with pytest.raises(ScenarioFormatError, match=r"outside \[0\.1, 10\]") as caught:
+        Engine(data, seed=None, dt=None, writer=None)
+    assert caught.value.path == "agent_profiles.careful.time_gap"
+
+
+def test_an_agent_default_out_of_range_is_rejected_at_set_up():
+    data = _profile_with_time_gap({"arrivals": [{"start": 2, "end": 4, "number": 2}]})
+    data["model"]["agent_defaults"]["time_gap"] = 20.0
+    with pytest.raises(ScenarioFormatError, match=r"outside \[0\.1, 10\]") as caught:
+        Engine(data, seed=None, dt=None, writer=None)
+    assert caught.value.path == "model.agent_defaults.time_gap"
 
 
 def test_a_model_level_parameter_in_a_profile_names_itself():

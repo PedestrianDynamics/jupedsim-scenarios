@@ -25,7 +25,7 @@ import jupedsim as jps
 import numpy as np
 from shapely.geometry import Polygon
 
-from .agent_parameters import FIELD_BOUNDS, OVERRIDES_KEY, Bound
+from .agent_parameters import FIELD_BOUNDS, OVERRIDES_KEY, Bound, _bound_problem
 from .engine_input import (
     ENGINE_MODEL_NAMES,
     PROFILE_FIELDS,
@@ -55,19 +55,36 @@ def stream_seed(seed: int, area_id: str, purpose: str) -> int:
     return (seed + zlib.crc32(f"{area_id}:{purpose}".encode())) % (2**31)
 
 
-def check_profile_fields(data: dict) -> None:
-    """Every profile field other than radius and speed is a per-agent field of the model."""
+def _check_range(path: str, model_type: str, field: str, value: float) -> None:
+    """``value`` of a per-agent model field lies in the range the model accepts."""
+    bound = FIELD_BOUNDS[ENGINE_MODEL_NAMES[model_type]].get(field)
+    problem = None if bound is None else _bound_problem(value, bound, bound.lo)
+    if problem is not None:
+        raise ScenarioFormatError(path, f"{problem} {field} of {model_type}")
+
+
+def _check_profile_field(path: str, model_type: str, field: str, dist: dict) -> None:
+    """A profile field is a per-agent field of the model, its mean in the model's range."""
+    home = model_section(ENGINE_MODEL_NAMES[model_type], field)
+    if home == "parameters":
+        message = f"is a model-level parameter of {model_type}; it cannot vary per agent"
+        raise ScenarioFormatError(path, message)
+    if home is None:
+        raise ScenarioFormatError(path, f"is not a per-agent field of {model_type}")
+    _check_range(path, model_type, field, dist["mean"])
+
+
+def check_agent_fields(data: dict) -> None:
+    """Per-agent model fields of agent_defaults and profiles, by name and range.
+
+    A gaussian is checked by its mean; its draws are clipped to the range.
+    """
     model_type = data["model"]["type"]
-    engine_type = ENGINE_MODEL_NAMES[model_type]
+    for field, value in data["model"].get("agent_defaults", {}).items():
+        _check_range(f"model.agent_defaults.{field}", model_type, field, value)
     for name, profile in data.get("agent_profiles", {}).items():
-        for field in profile:
-            home = model_section(engine_type, field)
-            if home == "agent_defaults":
-                continue
-            message = f"is not a per-agent field of {model_type}"
-            if home == "parameters":
-                message = f"is a model-level parameter of {model_type}; it cannot vary per agent"
-            raise ScenarioFormatError(f"agent_profiles.{name}.{field}", message)
+        for field, dist in profile.items():
+            _check_profile_field(f"agent_profiles.{name}.{field}", model_type, field, dist)
 
 
 def _sampling_params(data: dict, area_id: str, area: dict) -> dict:

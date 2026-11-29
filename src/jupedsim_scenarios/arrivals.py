@@ -50,7 +50,7 @@ def _require_strict_spacing(path: str, windows: list[dict], dt: float) -> None:
     """
     for i, window in enumerate(windows):
         spacing = (window["end"] - window["start"]) / window["number"]
-        if window.get("strict") and spacing < dt:
+        if window.get("strict") and spacing < dt - _SLACK:
             raise ScenarioFormatError(
                 f"{path}[{i}]",
                 f"strict window [{window['start']}, {window['end']}) spaces its "
