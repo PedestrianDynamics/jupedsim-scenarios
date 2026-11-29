@@ -364,7 +364,9 @@ def _premovement_params(pre: dict) -> dict[str, Any]:
     }
 
 
-def _start_area_params(path: str, area: dict, region: Polygon, ids: Ids) -> dict[str, Any]:
+def _start_area_params(
+    path: str, area: dict, region: Polygon, ids: Ids, defaults: dict
+) -> dict[str, Any]:
     initial = _initial_number(path, area, region) if "initial" in area else 0
     params: dict[str, Any] = {"number": initial, "distribution_mode": "by_number"}
     if "arrivals" in area:
@@ -373,17 +375,21 @@ def _start_area_params(path: str, area: dict, region: Polygon, ids: Ids) -> dict
         params.update(_premovement_params(area["premovement"]))
     if "profiles" in area:
         params["population_mix"] = _translate_mix(path, area["profiles"], ids)
+    else:
+        # Without profiles the engine reads radius and speed from the area.
+        params.update({field: defaults[field] for field in _PROFILE_FIELDS if field in defaults})
     return params
 
 
 def _translate_start_areas(data: dict, region: Polygon, ids: Ids) -> dict[str, dict]:
     areas = {}
+    defaults = data["model"].get("agent_defaults", {})
     for name, area in data["start_areas"].items():
         path = f"start_areas.{name}"
         entry: dict[str, Any] = {
             "type": "polygon",
             "coordinates": _ring(area["boundary"]),
-            "parameters": _start_area_params(path, area, region, ids),
+            "parameters": _start_area_params(path, area, region, ids, defaults),
         }
         if "routes" in area:
             entry["journey_weights"] = [

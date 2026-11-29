@@ -199,6 +199,34 @@ def test_profile_with_a_gap_runs_to_success():
         result.cleanup()
 
 
+def defaults_only_corridor():
+    return corridor(
+        model={
+            "type": "CollisionFreeSpeedModel",
+            "agent_defaults": {"radius": 0.25, "desired_speed": 0.9},
+        }
+    )
+
+
+def test_agent_defaults_apply_to_a_start_area_without_profiles():
+    engine, _, ids = translate(defaults_only_corridor())
+    params = engine["distributions"][ids["start_areas", "hall"]]["parameters"]
+    assert params["radius"] == 0.25
+    assert params["desired_speed"] == 0.9
+
+
+def test_agent_defaults_reach_the_agents_of_a_start_area_without_profiles():
+    pytest.importorskip("jupedsim")
+    from jupedsim_scenarios import ScenarioRunner
+    from jupedsim_scenarios.direct_steering_runtime import get_agent_desired_speed
+
+    with ScenarioRunner(scenario_from(defaults_only_corridor()), seed=1) as runner:
+        speeds = {get_agent_desired_speed(agent) for agent in runner.agents()}
+        radii = set(runner._agent_radii.values())
+    assert speeds == {0.9}
+    assert radii == {0.25}
+
+
 def test_profile_gap_without_default_is_rejected():
     with pytest.raises(ScenarioFormatError, match="desired_speed") as excinfo:
         to_engine_input(radius_only_corridor())
