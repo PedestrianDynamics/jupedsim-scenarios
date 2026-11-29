@@ -1350,6 +1350,19 @@ class Scenario:
         wait["mean"] = waiting_time
 
 
+def _all_regions(loader, agent_ids: dict[int, int]):
+    """Records of all regions with run-local ids, ordered by frame and id.
+
+    JuPedSim's loader reads one region at a time and without ``z``, so
+    the whole table is read from its dataset.
+    """
+    data = loader._trajectory[:]
+    jps_ids = np.array(sorted(agent_ids), dtype=data["id"].dtype)
+    local_ids = np.array([agent_ids[int(i)] for i in jps_ids], dtype=jps_ids.dtype)
+    data["id"] = local_ids[np.searchsorted(jps_ids, data["id"])]
+    return np.sort(data, order=["frame", "id"])
+
+
 @dataclass
 class ScenarioResult:
     """Results from running a scenario."""
@@ -1416,21 +1429,9 @@ class ScenarioResult:
 
         with jps.Hdf5TrajectoryLoader(pathlib.Path(self.trajectory_file)) as loader:
             if self.agent_ids is not None:
-                return self._all_regions(loader)
+                return _all_regions(loader, self.agent_ids)
             region_id = loader.load_region_ids()[0]
             return loader.load_region_trajectory(region_id)["frame"]["data"]
-
-    def _all_regions(self, loader):
-        """Records of all regions with run-local ids, ordered by frame and id.
-
-        JuPedSim's loader reads one region at a time and without ``z``, so
-        the whole table is read from its dataset.
-        """
-        data = loader._trajectory[:]
-        jps_ids = np.array(sorted(self.agent_ids or {}), dtype=data["id"].dtype)
-        local_ids = np.array([(self.agent_ids or {})[int(i)] for i in jps_ids], dtype=jps_ids.dtype)
-        data["id"] = local_ids[np.searchsorted(jps_ids, data["id"])]
-        return np.sort(data, order=["frame", "id"])
 
     def trajectory_dataframe(self):
         """Load trajectory data into a pandas DataFrame.
@@ -2470,7 +2471,7 @@ class ScenarioRunner:
         _flush_trajectory_rows(self._writer)
         evacuation_time = float(self._simulation.elapsed_time())
         remaining = int(self._simulation.agent_count())
-        total_agents, not_created = self._created_counts()
+        total_agents, evacuated, not_created = self._agent_counts(remaining)
         max_time = self._max_time
 
         all_evacuated = remaining == 0 and not_created == 0
@@ -2498,7 +2499,7 @@ class ScenarioRunner:
             "message": message,
             "evacuation_time": round(evacuation_time, 2),
             "total_agents": total_agents,
-            "agents_evacuated": total_agents - remaining,
+            "agents_evacuated": evacuated,
             "agents_remaining": remaining,
             "arrivals_not_created": not_created,
             "all_evacuated": all_evacuated,
@@ -2516,16 +2517,17 @@ class ScenarioRunner:
             region_names=self._engine.region_names,
         )
 
-    def _created_counts(self) -> tuple[int, int]:
-        """Agents created so far and declared arrivals not created."""
+    def _agent_counts(self, remaining: int) -> tuple[int, int, int]:
+        """Agents created so far, agents evacuated and declared arrivals not created."""
         if self._engine is not None:
             counts = self._engine.counts()
-            return counts["created"], counts["arrivals_not_created"]
+            return counts["created"], counts["evacuated"], counts["arrivals_not_created"]
         total_agents = self._initial_agent_count
         if not self._has_flow_spawning:
-            return total_agents, 0
-        created = sum(self._agent_counter_per_source)
-        return total_agents + created, sum(self._num_agents_per_source) - created
+            return total_agents, total_agents - remaining, 0
+        created = total_agents + sum(self._agent_counter_per_source)
+        not_created = sum(self._num_agents_per_source) - sum(self._agent_counter_per_source)
+        return created, created - remaining, not_created
 
     def _close_partial_init(self) -> None:
         """Best-effort cleanup for __init__ failure paths.
@@ -2565,10 +2567,12 @@ class ScenarioRunner:
             self._writer.close()
         except Exception:
             pass
-        try:
-            os.unlink(self._config_tmp_path)
-        except Exception:
-            pass
+        if self._engine is None:
+            # The native engine writes no config tempfile.
+            try:
+                os.unlink(self._config_tmp_path)
+            except Exception:
+                pass
         self._closed = True
 
     def __enter__(self):

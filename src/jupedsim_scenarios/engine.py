@@ -35,20 +35,24 @@ from .simulation_init import (
 )
 
 _NOT_YET = "not supported yet"
-_TARGET_SECTIONS = (("exits", jps.Exit), ("waypoints", jps.Waypoint))
+_TARGET_SECTIONS = ("exits", "waypoints")
 
 
 def _unsupported(path: str, feature: str) -> NotImplementedError:
     return NotImplementedError(f"{path}: {feature} {_NOT_YET}")
 
 
+def _reject_held_target(path: str, target: dict) -> None:
+    if "max_throughput" in target:
+        raise _unsupported(path, "a throughput limit is")
+    if "waiting_time" in target:
+        raise _unsupported(path, "a waiting time is")
+
+
 def _reject_held_targets(data: dict) -> None:
-    for section, _ in _TARGET_SECTIONS:
+    for section in _TARGET_SECTIONS:
         for name, target in data.get(section, {}).items():
-            if "max_throughput" in target:
-                raise _unsupported(f"{section}.{name}", "a throughput limit is")
-            if "waiting_time" in target:
-                raise _unsupported(f"{section}.{name}", "a waiting time is")
+            _reject_held_target(f"{section}.{name}", target)
 
 
 def _reject_start_area_features(data: dict) -> None:
@@ -151,12 +155,16 @@ class Engine:
         params = _translate_model(data)
         self._model_type: str = params["model_type"]
         self._model_params = SimpleNamespace(**params)
-        self.simulation = jps.Simulation(
-            model=_build_model(self._model_type, params),
-            geometry=self._built.geometry,
-            trajectory_writer=writer,
-            dt=dt if dt is not None else data["simulation"]["dt"],
-        )
+        try:
+            self.simulation = jps.Simulation(
+                model=_build_model(self._model_type, params),
+                geometry=self._built.geometry,
+                trajectory_writer=writer,
+                dt=dt if dt is not None else data["simulation"]["dt"],
+            )
+        except jps.SimulationError as error:
+            # The floor fields reject a geometry with walkable cells no path reaches.
+            raise ScenarioFormatError("geometry", str(error)) from error
         self._targets: dict[str, jps.RouteTarget] = {}
         self._routes: dict[str, jps.Route] = {}
         self._add_targets()
@@ -172,11 +180,13 @@ class Engine:
     # -- set-up -------------------------------------------------------------
 
     def _add_targets(self) -> None:
+        """Every exit, and every waypoint a route names."""
         used = {t for route in self._data.get("routes", {}).values() for t in route["targets"]}
-        for section, kind in _TARGET_SECTIONS:
-            for name, spec in self._data.get(section, {}).items():
-                if section == "exits" or name in used:
-                    self._add_target(f"{section}.{name}", name, kind(self._areas(spec)))
+        for name, spec in self._data.get("exits", {}).items():
+            self._add_target(f"exits.{name}", name, jps.Exit(self._areas(spec)))
+        for name, spec in self._data.get("waypoints", {}).items():
+            if name in used:
+                self._add_target(f"waypoints.{name}", name, jps.Waypoint(self._areas(spec)))
 
     def _areas(self, spec: dict) -> list:
         regions = self._built.regions

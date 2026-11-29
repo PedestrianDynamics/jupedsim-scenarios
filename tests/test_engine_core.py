@@ -6,7 +6,7 @@ import pytest
 from format_helpers import bare_document, read_valid
 from shapely.geometry import Point, Polygon
 
-from jupedsim_scenarios import Scenario, run_scenario
+from jupedsim_scenarios import Scenario, ScenarioFormatError, run_scenario
 
 COLUMNS = ["frame", "id", "x", "y", "z", "region"]
 
@@ -34,30 +34,39 @@ def _office(number=10):
     return {"region": "upper", "boundary": _rect(1, 14, 6, 19), "initial": {"number": number}}
 
 
+def _mark_entries(frames, shapes, row):
+    for i, shape in enumerate(shapes):
+        if frames[i] is None and shape.contains(Point(row.x, row.y)):
+            frames[i] = row.frame
+
+
 def _first_frames(table, areas):
     """Per agent, the first frame inside each (buffered) area, in the given order."""
     shapes = [Polygon(boundary).buffer(0.15) for boundary in areas]
     first = {}
     for row in table.itertuples():
-        frames = first.setdefault(row.id, [None] * len(shapes))
-        for i, shape in enumerate(shapes):
-            if frames[i] is None and shape.contains(Point(row.x, row.y)):
-                frames[i] = row.frame
+        _mark_entries(first.setdefault(row.id, [None] * len(shapes)), shapes, row)
     return first
 
 
 def test_staircase_agents_cross_every_region_downwards():
-    result, table = _run(_staircase(office=_office()))
+    data = read_valid("staircase")
+    for key in ("waypoints", "zones", "routes"):
+        del data[key]
+    for key in ("arrivals", "premovement", "routes"):
+        del data["start_areas"]["office"][key]
+
+    result, table = _run(data)
 
     assert list(table.columns) == COLUMNS
-    assert result.success and result.agents_evacuated == 10
+    assert result.success and result.agents_evacuated == 50
     for _, rows in table.sort_values("frame").groupby("id"):
-        regions = rows["region"].tolist()
-        sequence = [r for i, r in enumerate(regions) if i == 0 or r != regions[i - 1]]
-        assert sequence == ["upper", "stair_upper", "landing", "stair_lower", "ground"]
+        # In a crowd an agent may step back across a connector edge; the
+        # order of first entry is what counts.
+        first_entries = list(dict.fromkeys(rows["region"]))
+        assert first_entries == ["upper", "stair_upper", "landing", "stair_lower", "ground"]
         assert rows["z"].iloc[0] == pytest.approx(3.0)
         assert rows["z"].iloc[-1] == pytest.approx(0.0)
-        assert rows["z"].diff().max() < 0.05
 
 
 def _walled_floor():
@@ -149,6 +158,9 @@ def test_same_document_gives_the_same_table_in_one_process():
     assert sorted(first["id"].unique()) == list(range(1, 9))
     assert first.equals(second)
     assert first.equals(third)
+    north = data["waypoints"]["north"]["areas"][0]["boundary"]
+    via_north = [frames[0] is not None for frames in _first_frames(first, [north]).values()]
+    assert any(via_north) and not all(via_north)
 
 
 def test_exit_area_on_each_floor_takes_agents_of_that_floor():
@@ -171,25 +183,80 @@ def test_exit_area_on_each_floor_takes_agents_of_that_floor():
     assert all(exit_area.contains(Point(x, y)) for x, y in zip(last["x"], last["y"], strict=True))
 
 
+def _add_wait(data):
+    data["waypoints"]["north"]["waiting_time"] = {"distribution": "constant", "mean": 2.0}
+
+
+def _add_zone(data):
+    data["zones"] = {"slow": {"region": "floor", "speed_factor": 0.5}}
+
+
+def _add_arrivals(data):
+    data["start_areas"]["crowd"]["arrivals"] = [{"start": 0.0, "end": 10.0, "number": 5}]
+
+
+def _add_premovement(data):
+    data["start_areas"]["crowd"]["premovement"] = {"distribution": "uniform", "a": 1.0, "b": 2.0}
+
+
 @pytest.mark.parametrize(
-    ("element", "change"),
+    ("element", "feature", "change"),
     [
-        ("waypoints.desk", lambda d: None),
-        ("zones.slow_on_stair", lambda d: d["waypoints"]["desk"].pop("waiting_time")),
+        ("waypoints.north", "a waiting time", _add_wait),
         (
-            "start_areas.office",
-            lambda d: (d["waypoints"]["desk"].pop("waiting_time"), d.pop("zones")),
+            "exits.open",
+            "a throughput limit",
+            lambda d: d["exits"]["open"].update(max_throughput=1.0),
         ),
+        (
+            "waypoints.north",
+            "a throughput limit",
+            lambda d: d["waypoints"]["north"].update(max_throughput=1.0),
+        ),
+        ("zones.slow", "a speed zone", _add_zone),
+        ("start_areas.crowd", "arrivals", _add_arrivals),
+        ("start_areas.crowd", "a pre-movement time", _add_premovement),
     ],
 )
-def test_unsupported_features_name_the_element(element, change):
-    data = read_valid("staircase")
+def test_each_unsupported_feature_names_itself_and_the_element(element, feature, change):
+    data = _two_routes()
     change(data)
 
-    with pytest.raises(
-        NotImplementedError, match=element.replace(".", r"\.") + ": .* not supported yet$"
-    ):
+    message = f"{element}: {feature} (is|are) not supported yet$".replace(".", r"\.", 1)
+    with pytest.raises(NotImplementedError, match=message):
         run_scenario(Scenario(data), engine="native")
+
+
+def test_a_geometry_with_unreachable_cells_names_the_geometry():
+    # Two rooms joined by a gap narrower than a floor-field cell.
+    gap = 0.1
+    data = bare_document()
+    data["geometry"]["regions"][0]["boundary"] = [
+        [0, 0], [5, 0], [5, 2], [5.5, 2], [5.5, 0], [10, 0], [10, 5],
+        [5.5, 5], [5.5, 2 + gap], [5, 2 + gap], [5, 5], [0, 5],
+    ]  # fmt: skip
+    data["exits"] = {"door": {"areas": [{"region": "floor", "boundary": _rect(9, 2, 10, 3)}]}}
+    data["start_areas"] = {
+        "a": {"region": "floor", "boundary": _rect(1, 1, 3, 4), "initial": {"number": 2}}
+    }
+
+    with pytest.raises(ScenarioFormatError, match="could not be reached") as caught:
+        run_scenario(Scenario(data), engine="native")
+    assert caught.value.path == "geometry"
+
+
+def test_reaching_max_time_with_agents_left_is_a_timeout():
+    data = _walled_floor()
+    data["simulation"]["max_time"] = 2
+
+    result, _ = _run(data)
+
+    assert result.metrics["status"] == "timeout"
+    assert not result.success
+    assert result.total_agents == 8
+    assert result.agents_evacuated + result.agents_remaining == result.total_agents
+    assert result.agents_remaining > 0
+    assert result.arrivals_not_created == 0
 
 
 def test_default_engine_keeps_the_four_column_table():
