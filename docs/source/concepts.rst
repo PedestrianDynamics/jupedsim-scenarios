@@ -39,7 +39,7 @@ Scenario — the mutable plan
 ===========================
 
 A :py:class:`~jupedsim_scenarios.Scenario` is the in-memory
-representation of one simulation setup: geometry, agents, journeys,
+representation of one simulation setup: geometry, agents, routes,
 solver settings, seed, and time limits.
 
 It is **mutable**. Every ``add_*`` / ``remove_*`` / ``set_*`` call,
@@ -74,8 +74,8 @@ distributions, exits, zones, and checkpoints. It needs matplotlib,
 which comes with the ``viz`` extra. Two arguments turn it
 into a before/after view of a run:
 
-- ``show_journeys=True`` (the default) overlays each journey's route
-  as curved arrows in stage order. Both schema versions are read,
+- ``show_routes=True`` (the default) overlays each route as curved
+  arrows in the order of its targets. Both schema versions are read,
   so current web-editor exports (``journeys_v2``) show routes too.
 - ``trajectories=`` takes a ``ScenarioResult`` (or a PedPy
   ``TrajectoryData``) and draws the agent paths from a completed run
@@ -84,7 +84,7 @@ into a before/after view of a run:
 .. code-block:: python
 
     result = run_scenario(scenario, seed=42)
-    scenario.plot(show_journeys=True, trajectories=result)
+    scenario.plot(show_routes=True, trajectories=result)
 
 See :doc:`notebooks/howtos/02_visualisation` for the full tour.
 

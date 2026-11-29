@@ -1,4 +1,4 @@
-"""``Scenario.plot(show_journeys=...)`` journey overlay.
+"""``Scenario.plot(show_routes=...)`` journey overlay.
 
 Journeys are drawn as curved arrows connecting the centroids of the elements
 in each journey's stage sequence.
@@ -31,11 +31,11 @@ def test_plot_draws_journey_arrows():
 
     scenario = load_scenario(JOURNEY_SCENARIO)
     # One journey of four stages -> three connecting arrows.
-    assert len(scenario.journeys) == 1
+    assert len(scenario.routes) == 1
     ax = scenario.plot()
     assert _arrow_count(ax) == 3
     legend_labels = {t.get_text() for t in ax.get_legend().get_texts()}
-    assert "Journey" in legend_labels
+    assert "Route" in legend_labels
 
 
 def test_plot_draws_journeys_v2_arrows():
@@ -44,11 +44,13 @@ def test_plot_draws_journeys_v2_arrows():
 
     scenario = load_scenario(JOURNEY_V2_SCENARIO)
     # Legacy `journeys` is empty here; routes come from `journeys_v2`.
-    assert scenario.journeys == []
+    assert scenario.raw.get("journeys", []) == []
+    assert len(scenario.routes) == len(scenario.raw["journeys_v2"])
+    assert f"Routes:        {len(scenario.routes)}" in scenario.summary()
     ax = scenario.plot()
     assert _arrow_count(ax) > 0
     legend_labels = {t.get_text() for t in ax.get_legend().get_texts()}
-    assert "Journey" in legend_labels
+    assert "Route" in legend_labels
 
 
 def test_plot_show_journeys_false_draws_no_arrows():
@@ -56,10 +58,10 @@ def test_plot_show_journeys_false_draws_no_arrows():
     matplotlib.use("Agg")
 
     scenario = load_scenario(JOURNEY_SCENARIO)
-    ax = scenario.plot(show_journeys=False)
+    ax = scenario.plot(show_routes=False)
     assert _arrow_count(ax) == 0
     legend_labels = {t.get_text() for t in ax.get_legend().get_texts()}
-    assert "Journey" not in legend_labels
+    assert "Route" not in legend_labels
 
 
 def test_plot_overlays_trajectories():

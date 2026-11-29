@@ -489,11 +489,11 @@ class Scenario:
         return MappingProxyType(self.raw.get("distributions", {}))
 
     @property
-    def stages(self) -> MappingProxyType[str, Any]:
+    def waypoints(self) -> MappingProxyType[str, Any]:
         # The JSON schema (web UI export) calls these "checkpoints";
-        # jupedsim's runtime calls them "stages". We surface the runtime
-        # vocabulary on the Python API and keep the JSON key as-is so
-        # existing exports load unchanged.
+        # JuPedSim calls them waypoints. The Python API uses JuPedSim's
+        # vocabulary and keeps the JSON key as-is so existing exports
+        # load unchanged.
         return MappingProxyType(self.raw.get("checkpoints", {}))
 
     @property
@@ -501,8 +501,12 @@ class Scenario:
         return MappingProxyType(self.raw.get("zones", {}))
 
     @property
-    def journeys(self) -> list[dict[str, Any]]:
-        return self.raw.get("journeys", [])
+    def routes(self) -> list[list[str]]:
+        """Each route as the ordered keys of the targets it visits.
+
+        The JSON schema (web UI export) calls these "journeys".
+        """
+        return self._journey_routes()
 
     def _simulation_settings(self) -> dict[str, Any]:
         config = self.raw.setdefault("config", {})
@@ -541,7 +545,7 @@ class Scenario:
 
         Round-trip is value-preserving for everything the public API
         touches (geometry, seed, model_type, sim_params, exits,
-        distributions, stages, zones, journeys) provided every value
+        distributions, waypoints, zones, routes) provided every value
         is JSON-serializable. The default :func:`json.dumps` encoder
         is used with no fallback, so an unsupported type stuffed into
         ``scenario.raw`` (or ``sim_params``) raises ``TypeError`` at
@@ -565,7 +569,7 @@ class Scenario:
             f"Scenario(model={self.model_type!r}, seed={self.seed}, "
             f"agents≈{self._total_agents()}, exits={len(self.exits)}, "
             f"distributions={len(self.distributions)}, "
-            f"stages={len(self.stages)}, zones={len(self.zones)})"
+            f"waypoints={len(self.waypoints)}, zones={len(self.zones)})"
         )
 
     def _repr_html_(self) -> str:
@@ -577,9 +581,9 @@ class Scenario:
             ("Max time", f"{self.max_simulation_time}s"),
             ("Exits", len(self.exits)),
             ("Distributions", len(self.distributions)),
-            ("Stages", len(self.stages)),
+            ("Waypoints", len(self.waypoints)),
             ("Zones", len(self.zones)),
-            ("Journeys", len(self.journeys)),
+            ("Routes", len(self.routes)),
             ("Agents", f"~{self._total_agents()}"),
         ]
         body = "".join(
@@ -606,9 +610,9 @@ class Scenario:
             f"  Max time:      {self.max_simulation_time}s",
             f"  Exits:         {len(self.exits)}",
             f"  Distributions: {len(self.distributions)}",
-            f"  Stages:        {len(self.stages)}",
+            f"  Waypoints:     {len(self.waypoints)}",
             f"  Zones:         {len(self.zones)}",
-            f"  Journeys:      {len(self.journeys)}",
+            f"  Routes:        {len(self.routes)}",
             f"  Agents:        ~{total_agents}",
         ]
         if journey_sequence:
@@ -619,11 +623,11 @@ class Scenario:
             distribution_count = sum(
                 stage.startswith("jps-distributions_") for stage in journey_sequence
             )
-            lines.append(f"  Journey elems: {len(journey_sequence)}")
+            lines.append(f"  Route targets: {len(journey_sequence)}")
             lines.append(
                 "  Route:         "
                 f"{distribution_count} distribution, "
-                f"{checkpoint_count} checkpoint, "
+                f"{checkpoint_count} waypoint, "
                 f"{exit_count} exit"
             )
             lines.append(f"  Sequence:      {' -> '.join(journey_sequence)}")
@@ -635,18 +639,17 @@ class Scenario:
             lines.append(f"    {dist_id}: {n} agents{tag}")
         return "\n".join(lines)
 
-    def plot(self, ax=None, *, show_journeys: bool = True,
+    def plot(self, ax=None, *, show_routes: bool = True,
              trajectories=None, show_trajectories: bool | None = None):
-        """Plot the scenario geometry with labeled distributions, exits, zones, and checkpoints.
+        """Plot the scenario geometry with labeled distributions, exits, zones, and waypoints.
 
-        When ``show_journeys`` is true (default) and the scenario defines
-        journeys, curved arrows connect the elements of each journey in route
-        order.
+        When ``show_routes`` is true (default) and the scenario defines
+        routes, curved arrows connect the targets of each route in order.
 
         Pass ``trajectories`` — a :class:`ScenarioResult` from a completed run,
         or an object with a ``data`` table of ``id``, ``frame``, ``x``, ``y``
         (such as a ``pedpy.TrajectoryData``) — to overlay the agent paths on
-        the geometry. A single call then shows the plan (exits, journeys) and
+        the geometry. A single call then shows the plan (exits, routes) and
         what the agents actually did::
 
             result = run_scenario(scenario, seed=42)
@@ -717,7 +720,7 @@ class Scenario:
             _plot_element(z["coordinates"], palette["zone"],
                           f"Z{i}\n(sf={sf})", alpha=0.25)
 
-        for i, s in enumerate(self.stages.values()):
+        for i, s in enumerate(self.waypoints.values()):
             wt = s.get("waiting_time", 0.0)
             _plot_element(s["coordinates"], palette["checkpoint"],
                           f"C{i}\n(w={wt}s)", alpha=0.3)
@@ -727,7 +730,7 @@ class Scenario:
                 "show_trajectories=True requires a trajectories= argument"
             )
 
-        journey_routes = self._journey_routes() if show_journeys else []
+        journey_routes = self._journey_routes() if show_routes else []
         draw_journeys = bool(journey_routes)
 
         # Legend
@@ -741,10 +744,10 @@ class Scenario:
             handles.append(Patch(facecolor=palette["exit"], alpha=0.5, label="Exit"))
         if self.zones:
             handles.append(Patch(facecolor=palette["zone"], alpha=0.25, label="Zone"))
-        if self.stages:
-            handles.append(Patch(facecolor=palette["checkpoint"], alpha=0.3, label="Checkpoint"))
+        if self.waypoints:
+            handles.append(Patch(facecolor=palette["checkpoint"], alpha=0.3, label="Waypoint"))
         if draw_journeys:
-            handles.append(Line2D([], [], color="#7C3AED", linewidth=1.5, label="Journey"))
+            handles.append(Line2D([], [], color="#7C3AED", linewidth=1.5, label="Route"))
         if handles:
             ax.legend(handles=handles, loc="best", frameon=False, fontsize=9)
 
@@ -842,14 +845,14 @@ class Scenario:
 
     @staticmethod
     def _resolve_key(
-        kind: Literal["Distribution", "Exit", "Zone", "Stage"],
+        kind: Literal["Distribution", "Exit", "Zone", "Waypoint"],
         bucket: MappingProxyType[str, Any] | dict[str, Any],
         id_or_index: int | str,
     ) -> str:
         """Shared int-or-string resolver for the collection lookups.
 
         ``kind`` is used only for error messages
-        (``"Distribution"`` / ``"Exit"`` / ``"Zone"`` / ``"Stage"``).
+        (``"Distribution"`` / ``"Exit"`` / ``"Zone"`` / ``"Waypoint"``).
         """
         if isinstance(id_or_index, int):
             keys = list(bucket.keys())
@@ -875,8 +878,8 @@ class Scenario:
     def _resolve_zone_id(self, id_or_index: int | str) -> str:
         return self._resolve_key("Zone", self.zones, id_or_index)
 
-    def _resolve_stage_id(self, id_or_index: int | str) -> str:
-        return self._resolve_key("Stage", self.stages, id_or_index)
+    def _resolve_waypoint_id(self, id_or_index: int | str) -> str:
+        return self._resolve_key("Waypoint", self.waypoints, id_or_index)
 
     # -- additive ops --------------------------------------------------------
     # Mirror the web-UI JSON schema under the hood so loaded scenarios can
@@ -955,18 +958,18 @@ class Scenario:
         }
         return zone_id
 
-    def add_stage(
+    def add_waypoint(
         self,
         coordinates,
         *,
         key: str | None = None,
         waiting_time: float = 0.0,
     ) -> str:
-        """Add a waypoint / checkpoint stage. Returns its id.
+        """Add a waypoint. Returns its id.
 
         The web-UI JSON calls these "checkpoints"; the Python API uses
-        "stage" to match jupedsim's runtime vocabulary. ``raw`` keeps
-        the JSON name, so existing web exports load unchanged.
+        JuPedSim's "waypoint". ``raw`` keeps the JSON name, so existing
+        web exports load unchanged.
         """
         coords = _normalize_polygon_coords(coordinates)
         _ensure_non_negative_number("waiting_time", waiting_time)
@@ -990,8 +993,8 @@ class Scenario:
         key = self._resolve_zone_id(key)
         self.raw["zones"].pop(key)
 
-    def remove_stage(self, key: int | str) -> None:
-        key = self._resolve_stage_id(key)
+    def remove_waypoint(self, key: int | str) -> None:
+        key = self._resolve_waypoint_id(key)
         self.raw["checkpoints"].pop(key)
 
     _RAW_KEY_BY_COLLECTION = {
@@ -1048,10 +1051,10 @@ class Scenario:
             })
         return result
 
-    def list_stages(self) -> list[dict]:
+    def list_waypoints(self) -> list[dict]:
         """Return a list of ``{"index", "id", "waiting_time"}`` dicts."""
         result = []
-        for i, (sid, s) in enumerate(self.stages.items()):
+        for i, (sid, s) in enumerate(self.waypoints.items()):
             result.append({
                 "index": i,
                 "id": sid,
@@ -1386,11 +1389,11 @@ class Scenario:
         _ensure_non_negative_number("factor", factor)
         self.zones[zone_id]["speed_factor"] = factor
 
-    def set_checkpoint_waiting_time(self, checkpoint_id: int | str, waiting_time: float):
-        """Set the waiting time for a checkpoint/stage."""
-        checkpoint_id = self._resolve_stage_id(checkpoint_id)
+    def set_waypoint_waiting_time(self, checkpoint_id: int | str, waiting_time: float):
+        """Set the waiting time at a waypoint."""
+        checkpoint_id = self._resolve_waypoint_id(checkpoint_id)
         _ensure_non_negative_number("waiting_time", waiting_time)
-        self.stages[checkpoint_id]["waiting_time"] = waiting_time
+        self.waypoints[checkpoint_id]["waiting_time"] = waiting_time
 
 
 @dataclass

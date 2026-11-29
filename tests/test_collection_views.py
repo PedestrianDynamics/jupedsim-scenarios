@@ -1,4 +1,4 @@
-"""``Scenario.exits/distributions/stages/zones`` return read-only views.
+"""``Scenario.exits/distributions/waypoints/zones`` return read-only views.
 
 Top-level mutation (adding or removing entries via the property) raises
 ``TypeError`` so callers can't bypass the setters' invariants. The
@@ -35,7 +35,7 @@ def _scenario() -> Scenario:
     [
         ("exits", "e1", {}),
         ("distributions", "d1", {}),
-        ("stages", "c1", {}),
+        ("waypoints", "c1", {}),
         ("zones", "z1", {}),
     ],
 )
@@ -56,7 +56,7 @@ def test_setters_still_function():
     s = _scenario()
     s.set_agent_count("d0", 5)
     s.set_zone_speed_factor("z0", 2.0)
-    s.set_checkpoint_waiting_time("c0", 3.0)
+    s.set_waypoint_waiting_time("c0", 3.0)
     assert s.distributions["d0"]["parameters"]["number"] == 5
     assert s.zones["z0"]["speed_factor"] == 2.0
-    assert s.stages["c0"]["waiting_time"] == 3.0
+    assert s.waypoints["c0"]["waiting_time"] == 3.0

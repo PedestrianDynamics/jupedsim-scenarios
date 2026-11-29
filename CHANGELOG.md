@@ -59,8 +59,23 @@ prepares moving it into JuPedSim. The core installs with `jupedsim`,
   with this library on JuPedSim 2.0. Five of the eight fixtures keep the
   evacuation time they had on JuPedSim 1.4.2.
 
+- The Python API uses JuPedSim 2.0's routing terms. `Scenario.stages`,
+  `add_stage`, `remove_stage`, `list_stages` and
+  `set_checkpoint_waiting_time` are now `Scenario.waypoints`,
+  `add_waypoint`, `remove_waypoint`, `list_waypoints` and
+  `set_waypoint_waiting_time`. `Scenario.journeys` is now
+  `Scenario.routes` and returns each route as the list of its target
+  keys. `plot(show_journeys=...)` is now `plot(show_routes=...)`, and
+  `summary()`, the HTML summary and the plot legend say "Waypoints" and
+  "Routes". The scenario JSON keeps its keys (`checkpoints`,
+  `journeys_v2`, `journey_weights`), so web-editor exports load
+  unchanged.
+
 ### Fixed
 
+- `Scenario.routes` and `summary()` count the routes of current
+  web-editor exports (`journeys_v2`). `Scenario.journeys` only read the
+  legacy `journeys` key and reported none.
 - `ScenarioRunner.result()` called during a run writes the rows JuPedSim's
   HDF5 writer still buffers, so the trajectory holds every recorded
   frame.

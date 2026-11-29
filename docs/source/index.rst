@@ -48,7 +48,7 @@ editor. The trajectories it writes are analysed with
    </p>
 
 Where the main :doc:`jupedsim package <jupedsim:index>` exposes the
-simulation primitives (geometry, agents, models, journeys),
+simulation primitives (geometry, agents, models, routes),
 ``jupedsim-scenarios`` operates one level up: it consumes a scenario
 **as exported from the web editor** — a JSON config plus a WKT geometry,
 packaged as a zip — and gives you:
