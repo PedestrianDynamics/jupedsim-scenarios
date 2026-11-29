@@ -49,6 +49,8 @@ PER_AGENT_FIELDS: dict[str, dict[str, tuple[tuple[str, ...], float]]] = {
         "range_neighbor_repulsion": (("range_neighbor_repulsion",), 0.1),
         "strength_geometry_repulsion": (("v2_strength_geometry_repulsion",), 5.0),
         "range_geometry_repulsion": (("v2_range_geometry_repulsion",), 0.02),
+        # 0 keeps the isotropic repulsion the other V2 defaults were chosen for.
+        "neighbor_repulsion_anisotropy": (("v2_neighbor_repulsion_anisotropy",), 0.0),
     },
     "CollisionFreeSpeedModelV3": {
         field: ((f"v3_{field}",), default) for field, default in _V3_AGENT_DEFAULTS.items()
@@ -105,6 +107,7 @@ FIELD_BOUNDS: dict[str, dict[str, Bound]] = {
         "range_neighbor_repulsion": _POSITIVE,
         "strength_geometry_repulsion": _NON_NEGATIVE,
         "range_geometry_repulsion": _POSITIVE,
+        "neighbor_repulsion_anisotropy": Bound(0, 1, False, False),
     },
     "CollisionFreeSpeedModelV3": {
         "time_gap": _TIME_GAP,
@@ -306,7 +309,7 @@ def _check_effective_values(agent, model_type: str, fail, overridden, global_par
 
 
 def _validate_area(key, entry: dict, model_type: str, global_params) -> None:
-    from .simulation_init import create_agent_parameters
+    from .simulation_init import create_agent_state
 
     def fail(problem):
         label = _area_label(key, entry)
@@ -317,7 +320,7 @@ def _validate_area(key, entry: dict, model_type: str, global_params) -> None:
     if overrides is not None:
         _check_map_shape(overrides, fail)
         _check_known_fields(overrides, model_type, fail)
-    agent = create_agent_parameters(model_type, (0.0, 0.0), params, global_params)
+    agent = create_agent_state(model_type, params, global_params)
     overridden = active_overrides(params, model_type)
     _check_effective_values(agent, model_type, fail, overridden, global_params)
 

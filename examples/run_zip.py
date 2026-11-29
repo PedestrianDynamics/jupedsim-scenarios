@@ -10,12 +10,12 @@ from jupedsim_scenarios import load_scenario, run_scenario
 
 def main(path: str, seed: int = 42) -> None:
     src = Path(path)
-    sqlite_path = src.with_name(f"{src.stem}_run.sqlite")
+    trajectory_path = src.with_name(f"{src.stem}_run.h5")
     bundle_path = src.with_name(f"{src.stem}_run.zip")
 
     scenario = load_scenario(path)
     t0 = time.perf_counter()
-    result = run_scenario(scenario, seed=seed, output_path=str(sqlite_path))
+    result = run_scenario(scenario, seed=seed, output_path=str(trajectory_path))
     wall_time = time.perf_counter() - t0
 
     print(f"scenario:        {path}")
@@ -31,7 +31,7 @@ def main(path: str, seed: int = 42) -> None:
         with zipfile.ZipFile(src) as inp:
             for name in inp.namelist():
                 out.writestr(name, inp.read(name))
-        out.write(sqlite_path, arcname="trajectory.sqlite")
+        out.write(trajectory_path, arcname="trajectory.h5")
 
     print(f"bundle:          {bundle_path}")
 

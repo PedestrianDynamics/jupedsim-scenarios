@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Preparation for JuPedSim 2.0 and for moving this library into JuPedSim:
-the core now installs with `jupedsim`, `shapely`, `numpy` and `joblib`
-only.
+The library now runs on JuPedSim 2.0 and no longer on JuPedSim 1.4. This
+prepares moving it into JuPedSim. The core installs with `jupedsim`,
+`shapely`, `numpy` and `joblib` only.
 
 ### Removed
 
@@ -18,9 +18,13 @@ only.
   `run_local` from Python.
 - `jupedsim_scenarios.report` and its HTML report. Analysis is done with
   PedPy on the trajectory files.
-- `ScenarioResult.as_pedpy_trajectory()`. Load the trajectory with
-  `pedpy.load_trajectory_from_jupedsim_sqlite(trajectory_file=Path(result.sqlite_file))`,
-  with `Path` from `pathlib`; PedPy does not accept the path as a string.
+- `ScenarioResult.as_pedpy_trajectory()`. Build the PedPy object with
+  `pedpy.TrajectoryData(data=result.trajectory_dataframe(), frame_rate=result.frame_rate)`.
+- `create_agent_parameters`. `create_agent_state(model_type, params,
+  global_params)` returns the JuPedSim 2.0 model state and takes no
+  position, journey or stage.
+- The `ori_x` and `ori_y` columns of `trajectory_dataframe()`. JuPedSim's
+  HDF5 trajectory does not store the orientation.
 
 ### Changed
 
@@ -31,8 +35,38 @@ only.
   `ScenarioResult.visualise()` imports it.
 - `Scenario.plot(trajectories=...)` draws the agent paths with
   matplotlib and no longer needs PedPy.
-- The library requires `jupedsim>=1.4,<2`. It writes trajectories with
-  the SQLite writer, which JuPedSim 2.0 no longer has.
+- The library requires `jupedsim>=2.0` and Python 3.12 or newer.
+- Trajectories are written as HDF5, the only format JuPedSim 2.0 writes.
+  `ScenarioResult.sqlite_file` is now `trajectory_file`, the
+  `sqlite_path` column and key of a sweep are now `trajectory_path`, and
+  trial files are named `trial_<index>.h5`.
+- The model names of the scenario JSON are unchanged and map to the
+  renamed JuPedSim classes: `CollisionFreeSpeedModel` to
+  `CollisionFreeSpeedModelTordeux2016`, `CollisionFreeSpeedModelV2` to
+  `CollisionFreeSpeedModel`, `CollisionFreeSpeedModelV3` to
+  `MotivationCollisionFreeSpeedModel`.
+- `CollisionFreeSpeedModelV2` has a new per-agent field
+  `neighbor_repulsion_anisotropy` (setting
+  `v2_neighbor_repulsion_anisotropy`). It defaults to 0, the isotropic
+  repulsion of JuPedSim 1.4, and not to JuPedSim's 0.5.
+- `CollisionFreeSpeedModelV2` without a settings object resolves the
+  neighbor repulsion to the library default (2.6) instead of the
+  JuPedSim 1.4 default (8.0).
+- Agents are steered with `agent.reroute(steer_to=...)`; the library
+  creates no JuPedSim stages or journeys. `stage_map` and the journey
+  ids hold the library's own numbering.
+- The golden-run baselines in `tests/golden/expected.json` were recorded
+  with this library on JuPedSim 2.0. Five of the eight fixtures keep the
+  evacuation time they had on JuPedSim 1.4.2.
+
+### Fixed
+
+- `ScenarioRunner.result()` called during a run writes the rows JuPedSim's
+  HDF5 writer still buffers, so the trajectory holds every recorded
+  frame.
+- Flow spawning in a scenario without journeys spawned no agent, and the
+  run was reported as completed with zero agents. Flow agents now head
+  for their nearest exit.
 
 ## [0.11.0] — 2026-11-07
 

@@ -14,7 +14,7 @@ def test_run_scenario_corridor_evacuates(corridor_scenario):
     try:
         assert result.success, result.metrics.get("message")
         assert result.metrics["agents_evacuated"] > 0
-        assert pathlib.Path(result.sqlite_file).exists()
+        assert pathlib.Path(result.trajectory_file).exists()
     finally:
         result.cleanup()
 
@@ -36,10 +36,10 @@ def test_every_nth_frame_param_changes_reported_rate(corridor_scenario):
 
 
 def test_run_scenario_writes_to_explicit_output_path(corridor_scenario, tmp_path):
-    target = tmp_path / "nested" / "trajectory.sqlite"
+    target = tmp_path / "nested" / "trajectory.h5"
     result = run_scenario(corridor_scenario, seed=42, output_path=target)
     try:
-        assert pathlib.Path(result.sqlite_file).resolve() == target.resolve()
+        assert pathlib.Path(result.trajectory_file).resolve() == target.resolve()
         assert target.exists()
     finally:
         result.cleanup()
@@ -64,5 +64,19 @@ def test_frame_rate_and_dt_come_from_live_simulation(corridor_scenario):
     try:
         assert result.dt == 0.01
         assert result.frame_rate == 10.0
+    finally:
+        result.cleanup()
+
+
+def test_flow_spawning_without_journeys_spawns_agents(corridor_scenario):
+    # Without a journey every flow agent heads for its nearest exit.
+    corridor_scenario.raw["journeys_v2"] = []
+    params = corridor_scenario.distributions["jps-distributions_0"]["parameters"]
+    params.update(use_flow_spawning=True, flow_start_time=0, flow_end_time=5)
+
+    result = run_scenario(corridor_scenario, seed=42)
+    try:
+        assert result.total_agents == 10
+        assert result.success, result.metrics.get("message")
     finally:
         result.cleanup()

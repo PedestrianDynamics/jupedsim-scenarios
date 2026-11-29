@@ -63,11 +63,11 @@ def test_result_callable_mid_run(corridor_scenario):
 
 
 def test_output_path_persists_after_close(corridor_scenario, tmp_path):
-    target = tmp_path / "interactive.sqlite"
+    target = tmp_path / "interactive.h5"
     with ScenarioRunner(corridor_scenario, seed=42, output_path=target) as runner:
         runner.run_until(1.0)
         result = runner.result()
-        assert pathlib.Path(result.sqlite_file).resolve() == target.resolve()
+        assert pathlib.Path(result.trajectory_file).resolve() == target.resolve()
     # Closing the runner closes the writer but keeps the file.
     assert target.exists()
     result.cleanup()
@@ -76,17 +76,17 @@ def test_output_path_persists_after_close(corridor_scenario, tmp_path):
 def test_close_is_idempotent(corridor_scenario):
     runner = ScenarioRunner(corridor_scenario, seed=42)
     runner.run_until(0.5)
-    sqlite_path = runner.result().sqlite_file
+    trajectory_path = runner.result().trajectory_file
     runner.close()
     runner.close()  # second close is a no-op
     # close() doesn't remove the trajectory file; clean it up so the
     # test suite doesn't leave tempfiles behind across runs.
-    pathlib.Path(sqlite_path).unlink(missing_ok=True)
+    pathlib.Path(trajectory_path).unlink(missing_ok=True)
 
 
 def test_step_after_close_raises(corridor_scenario):
     runner = ScenarioRunner(corridor_scenario, seed=42)
-    sqlite_path = runner.result().sqlite_file
+    trajectory_path = runner.result().trajectory_file
     runner.close()
     with pytest.raises(RuntimeError, match="closed"):
         runner.step()
@@ -94,7 +94,7 @@ def test_step_after_close_raises(corridor_scenario):
         runner.run_until(1.0)
     with pytest.raises(RuntimeError, match="closed"):
         runner.result()
-    pathlib.Path(sqlite_path).unlink(missing_ok=True)
+    pathlib.Path(trajectory_path).unlink(missing_ok=True)
 
 
 def test_run_until_zero_is_noop(corridor_scenario):
@@ -114,19 +114,19 @@ def test_run_until_past_max_simulation_time_is_clamped(corridor_scenario):
 
 
 def test_exception_in_with_block_cleans_tempfile(corridor_scenario):
-    sqlite_path = None
+    trajectory_path = None
     with pytest.raises(RuntimeError, match="boom"):
         with ScenarioRunner(corridor_scenario, seed=42) as runner:
             runner.run_until(0.5)
-            sqlite_path = runner.result().sqlite_file
+            trajectory_path = runner.result().trajectory_file
             raise RuntimeError("boom")
     # The trajectory tempfile was removed on the exception path.
-    assert sqlite_path is not None
-    assert not pathlib.Path(sqlite_path).exists()
+    assert trajectory_path is not None
+    assert not pathlib.Path(trajectory_path).exists()
 
 
 def test_explicit_output_path_kept_after_exception(corridor_scenario, tmp_path):
-    target = tmp_path / "kept.sqlite"
+    target = tmp_path / "kept.h5"
     with pytest.raises(RuntimeError, match="boom"):
         with ScenarioRunner(corridor_scenario, seed=42, output_path=target) as runner:
             runner.run_until(0.5)
@@ -134,3 +134,21 @@ def test_explicit_output_path_kept_after_exception(corridor_scenario, tmp_path):
     # User-supplied output paths survive exceptions; the runner only
     # removes files it created itself.
     assert target.exists()
+
+
+def test_mid_run_trajectory_holds_every_recorded_frame(corridor_scenario):
+    with ScenarioRunner(corridor_scenario, seed=42) as runner:
+        runner.run_until(0.5)
+        mid = runner.result()
+        frames = mid.trajectory_dataframe().groupby("frame").size()
+        assert len(frames) == int(round(0.5 * mid.frame_rate)) + 1
+        assert (frames == mid.total_agents).all()
+
+        runner.run_until()
+        final = runner.result()
+    try:
+        data = final.trajectory_dataframe()
+        assert not data.duplicated(["frame", "id"]).any()
+        assert data["frame"].is_monotonic_increasing
+    finally:
+        final.cleanup()

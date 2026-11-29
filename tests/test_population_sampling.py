@@ -15,6 +15,7 @@ from jupedsim_scenarios.population import GROUPS_KEY, allocate_counts
 from jupedsim_scenarios.simulation_init import (
     _get_max_agent_radius,
     _sample_agent_values,
+    build_geometry,
     dry_run_static_placement,
     initialize_simulation_from_json,
 )
@@ -142,7 +143,7 @@ def test_fill_area_allocates_on_placed_count(tmp_path):
     config_path.write_text(json.dumps(data))
 
     polygon = shapely.from_wkt(data["walkable_area_wkt"])
-    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModel(), geometry=polygon)
+    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     _, positions, agent_radii, _ = initialize_simulation_from_json(
         str(config_path), simulation, SimpleNamespace(polygon=polygon)
     )
@@ -186,7 +187,7 @@ def _large_radius_mix_config(tmp_path, number):
 
 def _real_run_outcome(data, path):
     polygon = shapely.from_wkt(data["walkable_area_wkt"])
-    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModel(), geometry=polygon)
+    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     try:
         initialize_simulation_from_json(str(path), simulation, SimpleNamespace(polygon=polygon))
     except Exception:

@@ -20,10 +20,10 @@ Lifecycle
             │
             ▼  run_scenario(scenario, seed=...)
    ┌──────────────────┐
-   │  ScenarioResult  │  owns a temp sqlite; call .cleanup()
+   │  ScenarioResult  │  owns a temp HDF5 file; call .cleanup()
    └──────────────────┘
             │
-            ▼  .trajectory_dataframe()  /  .sqlite_file
+            ▼  .trajectory_dataframe()  /  .trajectory_file
         pandas / pedpy analysis
 
    For parameter studies:
@@ -94,7 +94,7 @@ ScenarioResult — the run output
 :py:func:`~jupedsim_scenarios.run_scenario` returns a
 :py:class:`~jupedsim_scenarios.ScenarioResult`. It carries
 summary metrics (``evacuation_time``, ``agents_evacuated``,
-``frame_rate``, …) and owns a **temporary SQLite trajectory file**
+``frame_rate``, …) and owns a **temporary HDF5 trajectory file**
 written by the simulator.
 
 Three things to remember:
@@ -106,7 +106,7 @@ Three things to remember:
   — agents coloured by speed, with a play button and time slider.
   Pass ``save_path="run.html"`` to write a self-contained file. It
   needs the ``viz`` extra.
-- ``cleanup()`` deletes the temp sqlite. Call it when you are done,
+- ``cleanup()`` deletes the temp file. Call it when you are done,
   or wrap your run in a ``try / finally`` block. The file does not
   vanish on garbage collection.
 
@@ -119,18 +119,17 @@ Three things to remember:
     finally:
         result.cleanup()
 
-Analysis itself is done with PedPy, which reads the trajectory file
-directly. PedPy expects a ``Path``, and ``sqlite_file`` is a string:
+Analysis itself is done with PedPy, which takes the trajectory as a
+DataFrame:
 
 .. code-block:: python
 
-    from pathlib import Path
-
     import pedpy
 
-    traj = pedpy.load_trajectory_from_jupedsim_sqlite(
-        trajectory_file=Path(result.sqlite_file)
+    traj = pedpy.TrajectoryData(
+        data=result.trajectory_dataframe(), frame_rate=result.frame_rate
     )
+    area = pedpy.WalkableArea(result.walkable_polygon)
 
 SweepResult — the persisted study
 =================================
@@ -141,7 +140,7 @@ SweepResult — the persisted study
 you save, re-load, and analyze across sessions.
 
 - ``to_dataframe()`` returns one row per trial: parameter values,
-  metrics, sqlite path.
+  metrics, trajectory path.
 - ``save(path)`` / ``SweepResult.load(path)`` round-trip a sweep,
   including the per-trial trajectory databases. Useful for long
   studies that you want to analyze separately.
@@ -185,9 +184,9 @@ Where each object lives
 +====================+======================+============================+
 | ``Scenario``       | Python memory only   | None until you ``save``    |
 +--------------------+----------------------+----------------------------+
-| ``ScenarioResult`` | Python + temp sqlite | One trajectory db          |
+| ``ScenarioResult`` | Python + temp file   | One HDF5 trajectory        |
 +--------------------+----------------------+----------------------------+
-| ``SweepResult``    | Python + temp dir    | One sqlite per trial       |
+| ``SweepResult``    | Python + temp dir    | One HDF5 file per trial    |
 +--------------------+----------------------+----------------------------+
 
 Next

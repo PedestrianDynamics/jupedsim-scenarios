@@ -49,9 +49,9 @@ def test_run_local_writes_layout_and_reports_progress(tmp_path):
     assert len(sweep) == 2
     for t in sweep.trials:
         assert t.result.success, t.result.metrics.get("message")
-    assert sorted(p.name for p in out_dir.glob("trial_*.sqlite")) == [
-        "trial_00000.sqlite",
-        "trial_00001.sqlite",
+    assert sorted(p.name for p in out_dir.glob("trial_*.h5")) == [
+        "trial_00000.h5",
+        "trial_00001.h5",
     ]
     assert (out_dir / "scenario.json").exists()
 

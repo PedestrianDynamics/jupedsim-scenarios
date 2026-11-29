@@ -23,6 +23,10 @@ editor. The trajectories it writes are analysed with
 pip install jupedsim-scenarios
 ```
 
+The `main` branch needs JuPedSim 2.0, which is not on PyPI yet. Until it
+is, install a JuPedSim 2.0 build first and then this library from a
+clone. The last release on PyPI (0.11.0) runs on JuPedSim 1.4.
+
 For development from a clone:
 
 ```bash
@@ -37,7 +41,7 @@ from jupedsim_scenarios import load_scenario, run_scenario
 scenario = load_scenario("my_scenario.zip")
 result = run_scenario(scenario, seed=42)
 print(result.evacuation_time)
-print(result.sqlite_file)  # the trajectory, as written by JuPedSim
+print(result.trajectory_file)  # the HDF5 trajectory, as written by JuPedSim
 result.cleanup()
 ```
 
@@ -67,7 +71,7 @@ lines here, plus a parameters × seeds sweep in one call.
 [`examples/run_zip.py`](examples/run_zip.py) loads a scenario ZIP,
 runs it, prints summary metrics (evacuation time, wall-clock time,
 agent counts), and writes `<name>_run.zip` containing the original
-`config.json` + `geometry.wkt` plus `trajectory.sqlite` — ready to
+`config.json` + `geometry.wkt` plus `trajectory.h5` — ready to
 drop back into the web app for visualization.
 
 ```bash
@@ -129,7 +133,7 @@ journeys that vary — use `run_sweep_from_factory` instead.
 
 For a plain seed sweep, `run_local(scenario, out_dir=..., seeds=10,
 workers=4)` loads the scenario, runs the seeds and writes
-`scenario.json` plus `sweep.json` next to the trial sqlites. It prints
+`scenario.json` plus `sweep.json` next to the trial trajectory files. It prints
 nothing; pass `progress=` to render per-trial completion yourself.
 
 For deeper coverage see the how-to notebooks:
@@ -212,19 +216,18 @@ walkthrough.
 
 ## Analysis
 
-Analysis is not part of this library. A run writes a JuPedSim
-trajectory file, which [PedPy](https://pedpy.readthedocs.io/) reads
-directly:
+Analysis is not part of this library. A run writes a JuPedSim HDF5
+trajectory file; hand its content to
+[PedPy](https://pedpy.readthedocs.io/) as a DataFrame:
 
 ```python
-from pathlib import Path
-
 import pedpy
 
 result = run_scenario(scenario, seed=42)
-traj = pedpy.load_trajectory_from_jupedsim_sqlite(
-    trajectory_file=Path(result.sqlite_file)
+traj = pedpy.TrajectoryData(
+    data=result.trajectory_dataframe(), frame_rate=result.frame_rate
 )
+area = pedpy.WalkableArea(result.walkable_polygon)
 ```
 
 See [`run_to_pedpy`](examples/cookbook/run_to_pedpy.ipynb) for a density

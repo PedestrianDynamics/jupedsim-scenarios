@@ -41,13 +41,13 @@ What does ``workers=0`` mean in ``run_sweep``?
 One worker **per CPU**. Set ``workers=1`` to force serial execution
 (easier to debug), or pick an integer ≥ 1 to cap parallelism.
 
-Where is the trajectory SQLite file? When is it deleted?
-========================================================
+Where is the trajectory file? When is it deleted?
+=================================================
 
 Each run writes its trajectory to a temp directory managed by the
 result object:
 
-- ``result.sqlite_file`` — absolute path to the file.
+- ``result.trajectory_file`` — absolute path to the HDF5 file.
 - ``result.cleanup()`` — deletes it.
 
 The file is **not** deleted on garbage collection. If you forget

@@ -21,7 +21,7 @@ that mutates the scenario in place works:
     df = sweep.to_dataframe()    # one row per trial; axis values + metrics
 
 The library owns: cartesian product, seed iteration, per-trial scenario
-isolation (`.copy()` per trial), per-trial sqlite output naming, and
+isolation (`.copy()` per trial), per-trial trajectory output naming, and
 result tabulation.
 
 Set ``workers=N`` (or ``workers=0`` for one process per CPU) to run trials
@@ -86,7 +86,7 @@ def _run_trial(
                 "seed": seed if seed is not None else scenario.seed,
                 "walkable_polygon": scenario.walkable_polygon,
             },
-            sqlite_file=None,
+            trajectory_file=None,
         )
 
 
@@ -123,7 +123,7 @@ class SweepResult:
     """Collection of trials produced by `run_sweep`.
 
     Holds the per-trial `ScenarioResult` objects (each pointing at its own
-    on-disk sqlite). Call `.cleanup()` when done to delete the sqlites,
+    on-disk trajectory file). Call `.cleanup()` when done to delete the trajectory files,
     or `.save(path)` first if you want to keep the metadata.
     """
 
@@ -159,7 +159,7 @@ class SweepResult:
 
         Columns: every axis name, ``seed``, ``success``, ``evacuation_time``,
         ``total_agents``, ``agents_evacuated``, ``agents_remaining``,
-        ``sqlite_path``.
+        ``trajectory_path``.
         """
         import pandas as pd
 
@@ -173,25 +173,25 @@ class SweepResult:
             row["total_agents"] = t.result.total_agents
             row["agents_evacuated"] = t.result.agents_evacuated
             row["agents_remaining"] = t.result.agents_remaining
-            row["sqlite_path"] = t.result.sqlite_file
+            row["trajectory_path"] = t.result.trajectory_file
             rows.append(row)
         return pd.DataFrame(rows)
 
     def cleanup(self) -> int:
-        """Remove every trial's sqlite trajectory file.
+        """Remove every trial's trajectory file.
 
         Returns the number of files actually removed (trials whose
-        sqlite was already deleted or moved don't count).
+        file was already deleted or moved don't count).
         """
         return sum(t.result.cleanup() for t in self.trials)
 
     def save(self, path: str | pathlib.Path) -> None:
         """Persist sweep metadata (axes, seeds, per-trial paths + metrics) as JSON.
 
-        The trajectory sqlites themselves are NOT moved — they stay
+        The trajectory files themselves are NOT moved — they stay
         where ``run_sweep``'s ``output_dir`` put them. Pair with
         :meth:`SweepResult.load` to reattach the metadata to the
-        on-disk sqlites later; if the sqlites are gone, the loaded
+        on-disk trajectory files later; if the files are gone, the loaded
         result is still useful for the metrics dataframe.
         """
         data = {
@@ -203,7 +203,7 @@ class SweepResult:
                     "index": t.index,
                     "axis_values": t.axis_values,
                     "seed": t.seed,
-                    "sqlite_path": t.result.sqlite_file,
+                    "trajectory_path": t.result.trajectory_file,
                     "metrics": dict(t.result.metrics),
                 }
                 for t in self.trials
@@ -215,8 +215,8 @@ class SweepResult:
     def load(cls, path: str | pathlib.Path) -> SweepResult:
         """Rebuild a ``SweepResult`` from a JSON written by :meth:`save`.
 
-        Trial sqlite paths are kept verbatim — if the files moved or
-        were cleaned up, ``trial.result.sqlite_file`` still points at
+        Trial trajectory paths are kept verbatim — if the files moved or
+        were cleaned up, ``trial.result.trajectory_file`` still points at
         the old location and ``trajectory_dataframe`` will raise
         ``FileNotFoundError``. The metrics-derived properties on
         ``ScenarioResult`` (success, evacuation_time, …) work either
@@ -230,7 +230,7 @@ class SweepResult:
                 seed=t["seed"],
                 result=ScenarioResult(
                     metrics=dict(t["metrics"]),
-                    sqlite_file=t.get("sqlite_path"),
+                    trajectory_file=t.get("trajectory_path"),
                 ),
             )
             for t in data["trials"]
@@ -328,8 +328,8 @@ def run_sweep(
         ``(None,)`` ⇒ one trial per combination with whatever seed the
         scenario carries.
     output_dir
-        If given, every trial's sqlite trajectory is placed inside it
-        with a deterministic name (``trial_<index>.sqlite``). If omitted,
+        If given, every trial's trajectory file is placed inside it
+        with a deterministic name (``trial_<index>.h5``). If omitted,
         each trial gets its own tempfile (cleaned by ``SweepResult.cleanup``).
     workers
         Number of parallel worker processes. ``1`` runs sequentially in
@@ -421,10 +421,10 @@ def run_sweep(
             payload = dict(combo)
             payload["seed"] = seed
             progress(trial_index + 1, total, payload)
-        if out_dir is not None and result.sqlite_file:
-            target = out_dir / f"trial_{trial_index:05d}.sqlite"
-            shutil.move(result.sqlite_file, target)
-            result.sqlite_file = str(target)
+        if out_dir is not None and result.trajectory_file:
+            target = out_dir / f"trial_{trial_index:05d}.h5"
+            shutil.move(result.trajectory_file, target)
+            result.trajectory_file = str(target)
         trials.append(
             Trial(
                 index=trial_index,
@@ -579,10 +579,10 @@ def run_sweep_from_factory(
             payload = dict(trial_params)
             payload["seed"] = seed
             progress(trial_index + 1, total, payload)
-        if out_dir is not None and result.sqlite_file:
-            target = out_dir / f"trial_{trial_index:05d}.sqlite"
-            shutil.move(result.sqlite_file, target)
-            result.sqlite_file = str(target)
+        if out_dir is not None and result.trajectory_file:
+            target = out_dir / f"trial_{trial_index:05d}.h5"
+            shutil.move(result.trajectory_file, target)
+            result.trajectory_file = str(target)
         out_trials.append(
             Trial(
                 index=trial_index,

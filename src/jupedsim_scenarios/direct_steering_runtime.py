@@ -65,30 +65,17 @@ def pick_stage_target(wait_state, next_stage_cfg):
 
 
 def extract_agent_xy(agent):
-    pos = getattr(agent, "position", None)
-    if pos is not None:
-        if isinstance(pos, (tuple, list)) and len(pos) >= 2:
-            return float(pos[0]), float(pos[1])
-        if hasattr(pos, "x") and hasattr(pos, "y"):
-            return float(pos.x), float(pos.y)
-    if hasattr(agent, "x") and hasattr(agent, "y"):
-        return float(agent.x), float(agent.y)
-    return None, None
+    location = getattr(agent, "location", None)
+    if location is None:
+        return None, None
+    return float(location.x), float(location.y)
 
 
 def assign_agent_target(agent, target):
     if not target:
         return
-    tx, ty = float(target[0]), float(target[1])
-    try:
-        agent.target = (tx, ty)
-        return
-    except Exception:
-        pass
-    try:
-        agent.target = [tx, ty]
-    except Exception:
-        pass
+    region = agent.location.region
+    agent.reroute(steer_to=region.at(float(target[0]), float(target[1])))
 
 
 def is_inside_polygon(x, y, polygon):
@@ -133,7 +120,7 @@ def sample_wait_time(stage_cfg, base_seed, step_index):
 
 
 def get_agent_desired_speed(agent) -> float | None:
-    model_obj = getattr(agent, "model", None)
+    model_obj = getattr(agent, "state", None)
     if model_obj is None:
         return None
     if hasattr(model_obj, "desired_speed"):
@@ -145,7 +132,7 @@ def get_agent_desired_speed(agent) -> float | None:
 
 
 def set_agent_desired_speed(agent, speed: float) -> bool:
-    model_obj = getattr(agent, "model", None)
+    model_obj = getattr(agent, "state", None)
     if model_obj is None:
         return False
     if hasattr(model_obj, "desired_speed"):

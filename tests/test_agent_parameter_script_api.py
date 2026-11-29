@@ -21,7 +21,7 @@ from jupedsim_scenarios import (
     run_sweep_from_factory,
 )
 from jupedsim_scenarios.agent_parameters import validate_agent_parameters
-from jupedsim_scenarios.simulation_init import create_agent_parameters
+from jupedsim_scenarios.simulation_init import create_agent_state
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 V2 = "CollisionFreeSpeedModelV2"
@@ -178,8 +178,8 @@ def test_set_model_params_accepts_v2_geometry_keys():
 
 def _resolved_time_gap(scenario, did):
     params = scenario.distributions[did]["parameters"]
-    agent = create_agent_parameters(
-        scenario.model_type, (0.0, 0.0), params, SimpleNamespace(**scenario.sim_params)
+    agent = create_agent_state(
+        scenario.model_type, params, SimpleNamespace(**scenario.sim_params)
     )
     return agent.time_gap
 

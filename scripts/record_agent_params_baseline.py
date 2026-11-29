@@ -6,7 +6,6 @@ tests/fixtures/agent_params_baseline_0_7_4.json.
 
 from __future__ import annotations
 
-import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -17,18 +16,15 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from test_agent_params_baseline import AREA_PARAMS, BASELINE_CASES, FIXTURE  # noqa: E402
 
-from jupedsim_scenarios.simulation_init import create_agent_parameters  # noqa: E402
-
-_DROPPED = {"position", "journey_id", "stage_id"}
+from jupedsim_scenarios.simulation_init import create_agent_state  # noqa: E402
 
 
 def resolve(model_type: str, global_params: dict | None) -> dict:
     namespace = SimpleNamespace(**global_params) if global_params else None
-    built = create_agent_parameters(model_type, (0.0, 0.0), dict(AREA_PARAMS), namespace)
-    fields = dataclasses.asdict(built)
-    return {
-        k: list(v) if isinstance(v, tuple) else v for k, v in fields.items() if k not in _DROPPED
-    }
+    built = create_agent_state(model_type, dict(AREA_PARAMS), namespace)
+    names = [name for name in dir(built) if not name.startswith("_")]
+    fields = {name: getattr(built, name) for name in names}
+    return {k: v for k, v in fields.items() if isinstance(v, (int, float))}
 
 
 def main() -> None:

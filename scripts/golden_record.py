@@ -16,7 +16,6 @@ from __future__ import annotations
 import argparse
 import json
 import pathlib
-import sqlite3
 import sys
 import tempfile
 
@@ -24,18 +23,13 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "tests" / "golden"
 sys.path.insert(0, str(GOLDEN))
 
-from hash_trajectory import hash_trajectory  # noqa: E402
+from hash_trajectory import hash_trajectory, load_trajectory  # noqa: E402
 from run_fixture import run_fixture  # noqa: E402
 
 
-def _effective_dt(sqlite_path: pathlib.Path) -> float:
+def _effective_dt(trajectory_path: pathlib.Path) -> float:
     """Recover dt from the writer metadata: fps = 1 / (dt * every_nth_frame)."""
-    con = sqlite3.connect(str(sqlite_path))
-    try:
-        fps = float(con.execute("SELECT value FROM metadata WHERE key = 'fps'").fetchone()[0])
-    finally:
-        con.close()
-    return round(1.0 / (fps * 10), 6)
+    return round(1.0 / (load_trajectory(trajectory_path)["fps"] * 10), 6)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -48,7 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     actual: dict[str, dict] = {}
     with tempfile.TemporaryDirectory() as tmp:
         for fixture in fixtures:
-            out = pathlib.Path(tmp) / f"{fixture.name}.sqlite"
+            out = pathlib.Path(tmp) / f"{fixture.name}.h5"
             summary = run_fixture(fixture, seed=args.seed, dt=None, output_path=out)
             entry = {
                 "seed": args.seed,

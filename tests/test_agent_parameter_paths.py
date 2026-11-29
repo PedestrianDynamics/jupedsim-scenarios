@@ -55,6 +55,6 @@ def test_placement_and_flow_resolve_identically(journeys, variants):
         # Flow spawning is asserted on the journeys_v2 path only.
         assert spawned or not journeys
         for agent_id in placed | spawned:
-            model = runner.simulation.agent(agent_id).model
+            model = runner.simulation.agent(agent_id).state
             assert model.strength_neighbor_repulsion == pytest.approx(3.7)
             assert model.time_gap == pytest.approx(0.45)

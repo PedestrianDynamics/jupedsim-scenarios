@@ -16,6 +16,7 @@ from jupedsim_scenarios.population import GROUPS_KEY, allocate_counts
 from jupedsim_scenarios.simulation_init import (
     _sample_agent_values,
     _sample_agent_values_with_profiles,
+    build_geometry,
     initialize_simulation_from_json,
     sample_flow_arrival,
     sample_flow_arrival_with_profile,
@@ -137,7 +138,7 @@ def test_spawned_agents_record_profile(tmp_path, patch):
     path.write_text(json.dumps(data))
 
     polygon = shapely.from_wkt(data["walkable_area_wkt"])
-    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModel(), geometry=polygon)
+    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     _, _, agent_radii, spawning_info = initialize_simulation_from_json(
         str(path), simulation, SimpleNamespace(polygon=polygon)
     )
@@ -156,7 +157,7 @@ def test_legacy_area_records_none(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps(data))
     polygon = shapely.from_wkt(data["walkable_area_wkt"])
-    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModel(), geometry=polygon)
+    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
     _, _, agent_radii, spawning_info = initialize_simulation_from_json(
         str(path), simulation, SimpleNamespace(polygon=polygon)
     )

@@ -77,7 +77,7 @@ def test_sweep_result_to_dataframe_shape():
                     "agents_remaining": 0,
                     "seed": 42,
                 },
-                sqlite_file=None,
+                trajectory_file=None,
             ),
         )
         for i, v in enumerate([0.8, 1.2, 1.6])
@@ -94,7 +94,7 @@ def test_sweep_result_to_dataframe_shape():
         "total_agents",
         "agents_evacuated",
         "agents_remaining",
-        "sqlite_path",
+        "trajectory_path",
     ]
     assert len(df) == 3
     assert df["v0"].tolist() == [0.8, 1.2, 1.6]
@@ -107,7 +107,7 @@ def test_sweep_result_save_roundtrip(tmp_path):
             index=0,
             axis_values={"v0": 1.2},
             seed=7,
-            result=ScenarioResult(metrics={"seed": 7, "success": True}, sqlite_file=None),
+            result=ScenarioResult(metrics={"seed": 7, "success": True}, trajectory_file=None),
         )
     ]
     sweep = SweepResult(trials=trials, axes={"v0": [1.2]}, seeds=[7])
@@ -138,7 +138,7 @@ def test_sweep_result_load_reattaches_metadata(tmp_path):
                         "agents_evacuated": 5,
                         "agents_remaining": 0,
                     },
-                    sqlite_file="/nonexistent/path.sqlite",
+                    trajectory_file="/nonexistent/path.h5",
                 ),
             ),
             Trial(
@@ -154,7 +154,7 @@ def test_sweep_result_load_reattaches_metadata(tmp_path):
                         "agents_evacuated": 0,
                         "agents_remaining": 5,
                     },
-                    sqlite_file=None,
+                    trajectory_file=None,
                 ),
             ),
         ],
@@ -172,8 +172,8 @@ def test_sweep_result_load_reattaches_metadata(tmp_path):
     assert reloaded.trials[0].seed == 7
     assert reloaded.trials[0].result.success is True
     assert reloaded.trials[0].result.evacuation_time == 12.34
-    assert reloaded.trials[0].result.sqlite_file == "/nonexistent/path.sqlite"
-    assert reloaded.trials[1].result.sqlite_file is None
+    assert reloaded.trials[0].result.trajectory_file == "/nonexistent/path.h5"
+    assert reloaded.trials[1].result.trajectory_file is None
 
 
 def test_sweep_result_supports_indexing_and_slicing():
@@ -184,7 +184,7 @@ def test_sweep_result_supports_indexing_and_slicing():
             index=i,
             axis_values={"v0": v},
             seed=42,
-            result=ScenarioResult(metrics={"seed": 42, "success": True}, sqlite_file=None),
+            result=ScenarioResult(metrics={"seed": 42, "success": True}, trajectory_file=None),
         )
         for i, v in enumerate([0.8, 1.2, 1.6])
     ]
@@ -202,15 +202,15 @@ def test_trial_no_success_proxy_use_result():
         index=0,
         axis_values={"v0": 1.2},
         seed=42,
-        result=ScenarioResult(metrics={"success": True, "seed": 42}, sqlite_file=None),
+        result=ScenarioResult(metrics={"success": True, "seed": 42}, trajectory_file=None),
     )
     assert not hasattr(t, "success")
     assert t.result.success is True
 
 
 def test_sweep_cleanup_returns_removed_count(tmp_path):
-    real_a = tmp_path / "a.sqlite"
-    real_b = tmp_path / "b.sqlite"
+    real_a = tmp_path / "a.h5"
+    real_b = tmp_path / "b.h5"
     real_a.write_bytes(b"")
     real_b.write_bytes(b"")
     trials = [
@@ -218,7 +218,7 @@ def test_sweep_cleanup_returns_removed_count(tmp_path):
             index=i,
             axis_values={"v0": 1.0},
             seed=0,
-            result=ScenarioResult(metrics={}, sqlite_file=path),
+            result=ScenarioResult(metrics={}, trajectory_file=path),
         )
         for i, path in enumerate([str(real_a), str(real_b), None])
     ]
@@ -271,13 +271,13 @@ def test_run_sweep_seed_only_replicates(corridor_scenario, tmp_path):
     assert len(sweep) == 3
     seen_seeds = [t.seed for t in sweep.trials]
     assert seen_seeds == [1, 2, 3]
-    sqlite_paths = [pathlib.Path(t.result.sqlite_file) for t in sweep.trials]
-    for t, p in zip(sweep.trials, sqlite_paths, strict=True):
+    trajectory_paths = [pathlib.Path(t.result.trajectory_file) for t in sweep.trials]
+    for t, p in zip(sweep.trials, trajectory_paths, strict=True):
         assert t.result.success, t.result.metrics.get("message")
         assert p.exists()
 
     sweep.cleanup()
-    for p in sqlite_paths:
+    for p in trajectory_paths:
         assert not p.exists()
 
 
@@ -336,7 +336,7 @@ def test_run_sweep_records_raising_trial_as_failure(corridor_scenario, tmp_path,
         assert not failed.result.success
         assert failed.result.metrics["status"] == "error"
         assert "jps-distributions_0" in failed.result.metrics["message"]
-        assert failed.result.sqlite_file is None
+        assert failed.result.trajectory_file is None
         assert failed.seed == 1
         sweep.save(tmp_path / "sweep.json")
         reloaded = SweepResult.load(tmp_path / "sweep.json")

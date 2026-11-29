@@ -10,16 +10,25 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        python-version: ["3.11", "3.12"]
+        python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install
+      # JuPedSim 2.0 is not on PyPI yet: install the wheel its own CI built
+      # for the commit this library is tested against. Replace this step by
+      # the plain install once 2.0 is released.
+      - name: Install JuPedSim 2.0 from its CI build
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh run download 46043813480 --repo PedestrianDynamics/jupedsim \
+            --name "python-packages-ubuntu-latest-x86_64-cp$(echo '${{ matrix.python-version }}' | tr -d .)" --dir jupedsim-wheel
           python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          pip install jupedsim-wheel/*.whl
+      - name: Install
+        run: pip install -e ".[dev]"
       - name: Lint
         run: ruff check src tests
       - name: Type-check

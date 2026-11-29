@@ -111,4 +111,4 @@ def test_run_sweep_from_factory_dataframe_and_extras(corridor_scenario, tmp_path
 
     sweep.cleanup()
     for t in sweep.trials:
-        assert not pathlib.Path(t.result.sqlite_file or "/nonexistent").exists()
+        assert not pathlib.Path(t.result.trajectory_file or "/nonexistent").exists()

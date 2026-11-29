@@ -32,7 +32,6 @@ import os
 import pathlib
 import random
 import re
-import sqlite3
 import tempfile
 import warnings
 import zlib
@@ -68,8 +67,10 @@ from .population import reject_mix_owned_params
 from .simulation_init import (
     _find_nearest_exit,
     _random_point_in_polygon,
+    add_steered_agent,
     build_agent_path_state,
-    create_agent_parameters,
+    build_geometry,
+    create_agent_state,
     dry_run_static_placement,
     initialize_simulation_from_json,
     sample_flow_arrival,
@@ -138,15 +139,17 @@ def _merge_override_map(params: dict[str, Any], overrides: dict) -> None:
 # Model factory
 # ---------------------------------------------------------------------------
 
+# Keys are the model names of the scenario JSON; each maps to the JuPedSim
+# class that implements it.
 _MODEL_BUILDERS = {
-    "CollisionFreeSpeedModel": lambda p: jps.CollisionFreeSpeedModel(
+    "CollisionFreeSpeedModel": lambda p: jps.CollisionFreeSpeedModelTordeux2016(
         strength_neighbor_repulsion=p.get("strength_neighbor_repulsion", 2.6),
         range_neighbor_repulsion=p.get("range_neighbor_repulsion", 0.1),
     ),
-    # V2 takes its repulsion params per-agent (CollisionFreeSpeedModelV2AgentParameters,
-    # set in simulation_init), so the operational model itself takes no args.
-    "CollisionFreeSpeedModelV2": lambda _: jps.CollisionFreeSpeedModelV2(),
-    "CollisionFreeSpeedModelV3": lambda _: jps.CollisionFreeSpeedModelV3(),
+    # V2 and V3 take their repulsion params per agent (set in
+    # simulation_init), so the operational model itself takes no args.
+    "CollisionFreeSpeedModelV2": lambda _: jps.CollisionFreeSpeedModel(),
+    "CollisionFreeSpeedModelV3": lambda _: jps.MotivationCollisionFreeSpeedModel(),
     "WarpDriverModel": lambda p: jps.WarpDriverModel(
         time_horizon=p.get("wd_time_horizon", 2.0),
         step_size=p.get("wd_step_size", 0.5),
@@ -155,14 +158,10 @@ _MODEL_BUILDERS = {
         velocity_uncertainty_x=p.get("wd_velocity_uncertainty_x", 0.2),
         velocity_uncertainty_y=p.get("wd_velocity_uncertainty_y", 0.2),
     ),
-      "AnticipationVelocityModel": lambda _: jps.AnticipationVelocityModel(
-        #strength_neighbor_repulsion=p.get("strength_neighbor_repulsion", 2.6),
-        #range_neighbor_repulsion=p.get("range_neighbor_repulsion", 0.1),
-        #anticipation_time=p.get("anticipation_time", 1.0)
-    ),
+    "AnticipationVelocityModel": lambda _: jps.AnticipationVelocityModel(),
     "GeneralizedCentrifugalForceModel": lambda p: jps.GeneralizedCentrifugalForceModel(
         strength_neighbor_repulsion=p.get("gcfm_strength_neighbor_repulsion", 0.3),
-        strength_geometry_repulsion=p.get("gcfm_strength_geometry_repulsion", 0.2),
+        strength_wall_repulsion=p.get("gcfm_strength_geometry_repulsion", 0.2),
         max_neighbor_interaction_distance=p.get("gcfm_max_neighbor_interaction_distance", 2.0),
         max_geometry_interaction_distance=p.get("gcfm_max_geometry_interaction_distance", 2.0),
         max_neighbor_repulsion_force=p.get("gcfm_max_neighbor_repulsion_force", 9.0),
@@ -172,8 +171,8 @@ _MODEL_BUILDERS = {
         body_force=p.get("sfm_body_force", 120000),
         friction=p.get("sfm_friction", 240000),
     ),
-
 }
+
 
 def _build_model(model_type: str, sim_params: dict):
     builder = _MODEL_BUILDERS.get(model_type)
@@ -413,6 +412,7 @@ _MODEL_PARAM_KEYS = frozenset({
     "avm_range_neighbor_repulsion", "avm_wall_buffer_distance",
     "csm_time_gap",
     "v2_strength_geometry_repulsion", "v2_range_geometry_repulsion",
+    "v2_neighbor_repulsion_anisotropy",
     "v3_time_gap", "v3_strength_neighbor_repulsion",
     "v3_range_neighbor_repulsion", "v3_strength_geometry_repulsion",
     "v3_range_geometry_repulsion", "v3_range_x_scale", "v3_range_y_scale",
@@ -1398,7 +1398,7 @@ class ScenarioResult:
     """Results from running a scenario."""
 
     metrics: dict[str, Any]
-    sqlite_file: str | None = None
+    trajectory_file: str | None = None
 
     @property
     def success(self) -> bool:
@@ -1443,38 +1443,29 @@ class ScenarioResult:
         """Walkable area as a Shapely Polygon."""
         return self.metrics.get("walkable_polygon")
 
+    def _load_trajectory(self):
+        """Structured array of the run's trajectory records (frame, id, x, y)."""
+        if not self.trajectory_file or not os.path.exists(self.trajectory_file):
+            raise FileNotFoundError("No trajectory file available")
+
+        with jps.Hdf5TrajectoryLoader(pathlib.Path(self.trajectory_file)) as loader:
+            region_id = loader.load_region_ids()[0]
+            return loader.load_region_trajectory(region_id)["frame"]["data"]
+
     def trajectory_dataframe(self):
         """Load trajectory data into a pandas DataFrame.
 
-        Columns: frame, id, x, y, ori_x, ori_y
+        Columns: frame, id, x, y
         """
         import pandas as pd
 
-        if not self.sqlite_file or not os.path.exists(self.sqlite_file):
-            raise FileNotFoundError("No trajectory SQLite file available")
-
-        con = sqlite3.connect(self.sqlite_file)
-        try:
-            df = pd.read_sql_query(
-                "SELECT frame, id, pos_x AS x, pos_y AS y, ori_x, ori_y FROM trajectory_data",
-                con,
-            )
-        finally:
-            con.close()
-        return df
+        data = self._load_trajectory()
+        return pd.DataFrame({name: data[name] for name in ("frame", "id", "x", "y")})
 
     def _agent_paths(self) -> list[tuple[list[float], list[float]]]:
         """One ``(xs, ys)`` path per agent, in frame order."""
-        if not self.sqlite_file or not os.path.exists(self.sqlite_file):
-            raise FileNotFoundError("No trajectory SQLite file available")
-
-        con = sqlite3.connect(self.sqlite_file)
-        try:
-            rows = con.execute(
-                "SELECT id, pos_x, pos_y FROM trajectory_data ORDER BY id, frame"
-            ).fetchall()
-        finally:
-            con.close()
+        data = np.sort(self._load_trajectory(), order=["id", "frame"])
+        rows = zip(data["id"].tolist(), data["x"].tolist(), data["y"].tolist(), strict=True)
         return _group_paths(rows)
 
     def visualise(
@@ -1497,8 +1488,7 @@ class ScenarioResult:
         ``result.visualise()`` as the last line of a cell.
 
         Trajectory, frame rate and geometry are read straight from the run's
-        SQLite file (which carries the orientation columns this animation
-        needs). ``radius`` is the drawn agent radius in metres.
+        trajectory file. ``radius`` is the drawn agent radius in metres.
 
         ``every_nth_frame`` subsamples frames so long runs stay light. Left at
         ``None`` (the default) it is chosen automatically so the animation
@@ -1510,12 +1500,12 @@ class ScenarioResult:
         produces a self-contained, interactive page; any other suffix is
         passed to plotly's static image export.
         """
-        from jupedsim.internal.notebook_utils import animate, read_sqlite_file
+        from jupedsim.internal.notebook_utils import animate, read_hdf5_file
 
-        if not self.sqlite_file or not os.path.exists(self.sqlite_file):
-            raise FileNotFoundError("No trajectory SQLite file available")
+        if not self.trajectory_file or not os.path.exists(self.trajectory_file):
+            raise FileNotFoundError("No trajectory file available")
 
-        traj, area = read_sqlite_file(self.sqlite_file)
+        traj, area = read_hdf5_file(self.trajectory_file)
 
         if every_nth_frame is None:
             n_frames = int(traj.data["frame"].nunique())
@@ -1542,14 +1532,14 @@ class ScenarioResult:
         return fig
 
     def cleanup(self) -> int:
-        """Delete the temporary SQLite trajectory file.
+        """Delete the trajectory file.
 
         Returns the number of files removed (0 or 1) so callers and
         ``SweepResult.cleanup`` can report totals without re-checking.
         """
-        if self.sqlite_file and os.path.exists(self.sqlite_file):
-            os.unlink(self.sqlite_file)
-            self.sqlite_file = None
+        if self.trajectory_file and os.path.exists(self.trajectory_file):
+            os.unlink(self.trajectory_file)
+            self.trajectory_file = None
             return 1
         return 0
 
@@ -1694,35 +1684,15 @@ def _select_journey_variant(distribution_journeys, rng):
     return distribution_journeys[0]
 
 
-def _resolve_variant_stage(selected_variant, spawning_info, direct_steering_info):
-    """Pick entry stage + (optionally) override with the global DS stage."""
-    selected_stage_id = None
-    for stage in selected_variant.get("entry_stages", []):
-        if (
-            stage in spawning_info["stage_map"]
-            and spawning_info["stage_map"][stage] != -1
-        ):
-            selected_stage_id = spawning_info["stage_map"][stage]
-            break
-    if selected_stage_id is None:
-        raise ValueError(
-            "No valid entry stage for variant "
-            f"{selected_variant.get('variant_name', selected_variant.get('id'))}"
-        )
-    journey_id = selected_variant["id"]
-    uses_direct_steering = any(
-        stage in direct_steering_info
-        for stage in selected_variant.get("actual_stages", [])
+def _require_entry_stage(selected_variant, spawning_info) -> None:
+    """Reject a variant none of whose entry stages exists in the scenario."""
+    stage_map = spawning_info["stage_map"]
+    if any(stage_map.get(stage, -1) != -1 for stage in selected_variant.get("entry_stages", [])):
+        return
+    raise ValueError(
+        "No valid entry stage for variant "
+        f"{selected_variant.get('variant_name', selected_variant.get('id'))}"
     )
-    global_ds_journey_id = spawning_info.get("global_ds_journey_id")
-    global_ds_stage_id = spawning_info.get("global_ds_stage_id")
-    if (
-        uses_direct_steering
-        and global_ds_journey_id is not None
-        and global_ds_stage_id is not None
-    ):
-        return global_ds_journey_id, global_ds_stage_id
-    return journey_id, selected_stage_id
 
 
 def _exit_wait_info(
@@ -1869,43 +1839,28 @@ def _try_spawn_one_flow_agent(
         position = starting_positions[pos_index]
 
         try:
-            agent_parameters = create_agent_parameters(
+            agent_state = create_agent_state(
                 model_type=spawning_info["model_type"],
-                position=position,
                 params=flow_params,
                 global_params=spawning_info["global_parameters"],
-                journey_id=None,
-                stage_id=None,
             )
+            exit_stage_id = None
 
             if flow_dist.get("journey_info"):
                 selected_variant_info = _select_journey_variant(
                     flow_dist["journey_info"], flow_variant_rng
                 )
                 selected_variant = selected_variant_info["variant_data"]
-                journey_id, stage_id = _resolve_variant_stage(
-                    selected_variant, spawning_info, direct_steering_info
-                )
-                agent_parameters.journey_id = journey_id
-                agent_parameters.stage_id = stage_id
+                _require_entry_stage(selected_variant, spawning_info)
             else:
-                nearest_exit_stage_id = _find_nearest_exit(
+                exit_stage_id = _find_nearest_exit(
                     position,
                     stage_map=spawning_info.get("stage_map"),
                     exits=spawning_info.get("exits"),
                     exit_geometries=spawning_info.get("exit_geometries"),
                 )
-                nearest_journey_id = spawning_info.get(
-                    "exit_to_journey", {}
-                ).get(nearest_exit_stage_id)
-                if nearest_journey_id is None:
-                    raise ValueError(
-                        f"Missing exit journey mapping for stage {nearest_exit_stage_id}"
-                    )
-                agent_parameters.journey_id = nearest_journey_id
-                agent_parameters.stage_id = nearest_exit_stage_id
 
-            agent_id = simulation.add_agent(agent_parameters)
+            agent_id = add_steered_agent(simulation, position, agent_state)
             agent_radii[agent_id] = flow_params.get("radius", 0.2)
 
             if (
@@ -1937,7 +1892,8 @@ def _try_spawn_one_flow_agent(
                 stage_id_to_exit = {
                     v: k for k, v in spawning_info.get("stage_map", {}).items()
                 }
-                exit_id = stage_id_to_exit.get(agent_parameters.stage_id)
+                # The nearest exit comes back as its key or as its stage id.
+                exit_id = stage_id_to_exit.get(exit_stage_id, exit_stage_id)
                 if exit_id and exit_id in direct_steering_info:
                     agent_wait_info[agent_id] = _exit_wait_info(
                         exit_id=exit_id,
@@ -2085,10 +2041,7 @@ def _step_path_agent(
             return
 
         if stage_cfg.get("stage_type") == "exit":
-            try:
-                simulation.mark_agent_for_removal(agent_id)
-            except Exception:
-                pass
+            simulation.mark_agent_for_removal(agent)
             wait_info["state"] = "done"
             return
 
@@ -2130,6 +2083,18 @@ def _accept_throughput(
     return True
 
 
+def _flush_trajectory_rows(writer) -> None:
+    """Write the rows the HDF5 writer still buffers, so a mid-run read is complete.
+
+    JuPedSim's writer offers no public flush and writes its last rows only
+    on close.
+    """
+    if writer._record_idx == 0:
+        return
+    writer._append(writer._trajectory_ds, writer._trajectory_buffer, writer._record_idx)
+    writer._record_idx = 0
+
+
 class ScenarioRunner:
     """Drive a scenario tick-by-tick with inspection between steps.
 
@@ -2152,7 +2117,7 @@ class ScenarioRunner:
             result = runner.result()
 
     Outside a context manager you can call ``close()`` directly; the
-    sqlite trajectory file survives ``close()`` so the returned
+    trajectory file survives ``close()`` so the returned
     ``ScenarioResult`` keeps working.
     """
 
@@ -2181,9 +2146,9 @@ class ScenarioRunner:
         model = _build_model(scenario.model_type, scenario.sim_params)
 
         if output_path is None:
-            sqlite_tmp = tempfile.NamedTemporaryFile(suffix=".sqlite", delete=False)
-            self._output_file: str = sqlite_tmp.name
-            sqlite_tmp.close()
+            trajectory_tmp = tempfile.NamedTemporaryFile(suffix=".h5", delete=False)
+            self._output_file: str = trajectory_tmp.name
+            trajectory_tmp.close()
             self._owns_output = True
         else:
             self._output_file = str(pathlib.Path(output_path).resolve())
@@ -2194,13 +2159,13 @@ class ScenarioRunner:
         # the writer, the config tempfile, and the runner-owned
         # trajectory tempfile so __init__ never leaks resources.
         try:
-            self._writer = jps.SqliteTrajectoryWriter(
+            self._writer = jps.Hdf5TrajectoryWriter(
                 output_file=pathlib.Path(self._output_file),
                 every_nth_frame=every_nth_frame,
             )
             sim_kwargs: dict[str, Any] = dict(
                 model=model,
-                geometry=scenario.walkable_polygon,
+                geometry=build_geometry(scenario.walkable_polygon),
                 trajectory_writer=self._writer,
             )
             if dt is not None:
@@ -2374,9 +2339,10 @@ class ScenarioRunner:
         Safe to call multiple times — each invocation snapshots the
         live metrics. The runner does NOT close the writer when
         ``result()`` is called, so subsequent ``step()`` / ``run_until``
-        calls keep appending to the same sqlite file.
+        calls keep appending to the same trajectory file.
         """
         self._check_open()
+        _flush_trajectory_rows(self._writer)
         evacuation_time = float(self._simulation.elapsed_time())
         remaining = int(self._simulation.agent_count())
         total_agents = self._initial_agent_count
@@ -2415,7 +2381,7 @@ class ScenarioRunner:
             "seed": self._seed,
             "walkable_polygon": self._scenario.walkable_polygon,
         }
-        return ScenarioResult(metrics=metrics, sqlite_file=self._output_file)
+        return ScenarioResult(metrics=metrics, trajectory_file=self._output_file)
 
     def _close_partial_init(self) -> None:
         """Best-effort cleanup for __init__ failure paths.
@@ -2446,7 +2412,7 @@ class ScenarioRunner:
     def close(self) -> None:
         """Close the trajectory writer and clean up the config tempfile.
 
-        Idempotent. Does NOT remove the sqlite trajectory file — call
+        Idempotent. Does NOT remove the trajectory file — call
         ``ScenarioResult.cleanup()`` for that, or just keep the file.
         """
         if self._closed:

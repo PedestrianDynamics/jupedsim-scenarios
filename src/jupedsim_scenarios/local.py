@@ -2,7 +2,7 @@
 
 :func:`run_local` loads the scenario, optionally scales it, runs every
 seed, and writes ``scenario.json`` plus ``sweep.json`` next to the trial
-sqlites. It prints nothing; callers render ``progress`` themselves. The
+trajectory files. It prints nothing; callers render ``progress`` themselves. The
 exported ``run.py`` of the web app goes through it so the output layout
 is defined once.
 """
@@ -46,7 +46,7 @@ def run_local(
         accepts (JSON file, ZIP archive, directory). A loaded scenario
         is scaled in place when ``scale != 1.0``.
     out_dir
-        Output directory: ``trial_<index>.sqlite`` per seed,
+        Output directory: ``trial_<index>.h5`` per seed,
         ``scenario.json`` (the scenario as run) and ``sweep.json``.
     seeds
         Explicit seeds, or an int ``N`` meaning ``range(N)``.

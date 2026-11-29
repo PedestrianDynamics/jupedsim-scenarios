@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import pathlib
-import sqlite3
 
 import pytest
 
@@ -16,17 +15,15 @@ def test_dt_from_config_is_used(tmp_path):
     pytest.importorskip("jupedsim")
     scenario = load_scenario(str(FIXTURE))
     assert scenario.sim_params["dt"] == 0.05
-    out = tmp_path / "wd.sqlite"
+    out = tmp_path / "wd.h5"
     result = run_scenario(scenario, seed=1, every_nth_frame=10, output_path=out)
     assert result.dt == pytest.approx(0.05)
     assert result.frame_rate == pytest.approx(2.0)
-    con = sqlite3.connect(out)
-    try:
-        fps = con.execute("SELECT value FROM metadata WHERE key = 'fps'").fetchone()
-    finally:
-        con.close()
-    assert fps is not None
-    assert float(fps[0]) == pytest.approx(2.0)
+    import jupedsim as jps
+
+    with jps.Hdf5TrajectoryLoader(out) as loader:
+        fps = loader.load_region_trajectory(loader.load_region_ids()[0])["fps"]
+    assert float(fps) == pytest.approx(2.0)
 
 
 def test_explicit_dt_overrides_config():
