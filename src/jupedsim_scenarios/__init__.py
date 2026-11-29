@@ -4,9 +4,6 @@ JuPedSim scenarios.
 The package wraps the lower-level :mod:`jupedsim.Simulation` primitives
 into a load → mutate → run → analyse flow that matches what
 scientists building and sweeping scenarios actually want.
-
-The :command:`jps-scenarios` CLI (entry point :func:`cli.main`)
-exposes the same surface for scripted pipelines.
 """
 
 from .agent_parameters import AgentParameterError, validate_agent_parameters

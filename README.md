@@ -8,10 +8,11 @@
 [![Checked with mypy](https://www.mypy-lang.org/static/mypy_badge.svg)](https://mypy-lang.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Python toolkit for running, sweeping, and analyzing
+Python toolkit for running and sweeping
 [JuPedSim](https://www.jupedsim.org/) scenarios authored in the
 [Web-Based JuPedSim](https://github.com/PedestrianDynamics/jupedsim-web-community)
-editor.
+editor. The trajectories it writes are analysed with
+[PedPy](https://pedpy.readthedocs.io/).
 
 > **Intro video (3 min):**
 > [![Watch the intro](https://img.youtube.com/vi/GqVUDMuoSmc/0.jpg)](https://youtu.be/GqVUDMuoSmc?si=qWKOeAVCzjG1vg60)
@@ -36,8 +37,16 @@ from jupedsim_scenarios import load_scenario, run_scenario
 scenario = load_scenario("my_scenario.zip")
 result = run_scenario(scenario, seed=42)
 print(result.evacuation_time)
-df = result.trajectory_dataframe()
+print(result.sqlite_file)  # the trajectory, as written by JuPedSim
 result.cleanup()
+```
+
+`result.trajectory_dataframe()` returns the trajectory as a pandas
+DataFrame. pandas is not installed with the library; it comes with the
+`viz` extra:
+
+```bash
+pip install "jupedsim-scenarios[viz]"
 ```
 
 `load_scenario` accepts a ZIP archive, a directory containing
@@ -53,7 +62,7 @@ Already writing vanilla `jupedsim` code by hand? See
 the same bottleneck study in ~45 lines of vanilla JuPedSim vs. ~10
 lines here, plus a parameters × seeds sweep in one call.
 
-### Quick CLI: run a ZIP and bundle the trajectory
+### Quick script: run a ZIP and bundle the trajectory
 
 [`examples/run_zip.py`](examples/run_zip.py) loads a scenario ZIP,
 runs it, prints summary metrics (evacuation time, wall-clock time,
@@ -110,17 +119,18 @@ print(df.groupby("v0")["evacuation_time"].agg(["mean", "std"]))
 sweep.cleanup()
 ```
 
+`sweep.to_dataframe()` needs pandas, which comes with the `viz` extra.
+
 `run_sweep` walks the cartesian product of `axes`, applies each axis's
 mutator to an isolated `.copy()` of the base, and runs the trials.
 `workers=0` uses one worker per CPU. For sweeps that need a different
 scenario *shape* per trial — geometry that depends on the parameters,
 journeys that vary — use `run_sweep_from_factory` instead.
 
-For the plain seed sweep the CLI runs, `run_local(scenario, out_dir=...,
-seeds=10, workers=4)` loads the scenario, runs the seeds and writes
-`scenario.json` plus `sweep.json` next to the trial sqlites, ready for
-`jps-scenarios report`. It prints nothing; pass `progress=` to render
-per-trial completion yourself.
+For a plain seed sweep, `run_local(scenario, out_dir=..., seeds=10,
+workers=4)` loads the scenario, runs the seeds and writes
+`scenario.json` plus `sweep.json` next to the trial sqlites. It prints
+nothing; pass `progress=` to render per-trial completion yourself.
 
 For deeper coverage see the how-to notebooks:
 
@@ -174,7 +184,7 @@ are in `scripts/population_presets/README.md`.
 
 ## Visualisation
 
-Visualisation needs the optional `viz` extra (matplotlib + plotly):
+Visualisation needs the optional `viz` extra (matplotlib, plotly, pandas, pedpy):
 
 ```bash
 pip install "jupedsim-scenarios[viz]"
@@ -200,15 +210,25 @@ are subsampled automatically for long runs; override with `every_nth_frame`.
 See [`02_visualisation`](examples/howtos/02_visualisation.ipynb) for a full
 walkthrough.
 
-## Command line
+## Analysis
 
-```
-jps-scenarios run scenario.json --seed 42 --out trajectory.sqlite
+Analysis is not part of this library. A run writes a JuPedSim
+trajectory file, which [PedPy](https://pedpy.readthedocs.io/) reads
+directly:
+
+```python
+from pathlib import Path
+
+import pedpy
+
+result = run_scenario(scenario, seed=42)
+traj = pedpy.load_trajectory_from_jupedsim_sqlite(
+    trajectory_file=Path(result.sqlite_file)
+)
 ```
 
-Runs a single scenario and prints a one-line JSON summary
-(`evacuation_time`, agent counts, `sqlite_file`) to stdout. Useful in CI
-or scripted pipelines; notebook workflows should stay on the Python API.
+See [`run_to_pedpy`](examples/cookbook/run_to_pedpy.ipynb) for a density
+profile computed this way.
 
 ## Documentation
 

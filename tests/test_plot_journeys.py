@@ -64,7 +64,6 @@ def test_plot_show_journeys_false_draws_no_arrows():
 
 def test_plot_overlays_trajectories():
     pytest.importorskip("matplotlib").use("Agg")
-    pytest.importorskip("pedpy")
 
     scenario = load_scenario(JOURNEY_SCENARIO)
     result = run_scenario(scenario, seed=42)
@@ -78,6 +77,16 @@ def test_plot_overlays_trajectories():
         assert len(ax_off.get_lines()) == len(ax_plain.get_lines())
     finally:
         result.cleanup()
+
+
+def test_plot_reports_a_cleaned_up_result():
+    pytest.importorskip("matplotlib").use("Agg")
+
+    scenario = load_scenario(JOURNEY_SCENARIO)
+    result = run_scenario(scenario, seed=42)
+    result.cleanup()
+    with pytest.raises(FileNotFoundError):
+        scenario.plot(trajectories=result)
 
 
 def test_plot_show_trajectories_requires_data():

@@ -11,7 +11,6 @@ jupedsim-scenarios
    Choosing an entrypoint <choosing_an_entrypoint>
    How-tos <howtos>
    Cookbook <cookbook>
-   CLI reference <cli>
    Troubleshooting <troubleshooting>
    API reference <api/jupedsim_scenarios/index>
 
@@ -25,10 +24,11 @@ jupedsim-scenarios
 What is jupedsim-scenarios
 ==========================
 
-``jupedsim-scenarios`` is a Python toolkit for running, sweeping, and
-analyzing `JuPedSim <https://www.jupedsim.org/>`_ scenarios authored in
+``jupedsim-scenarios`` is a Python toolkit for running and sweeping
+`JuPedSim <https://www.jupedsim.org/>`_ scenarios authored in
 the `Web-Based JuPedSim <https://github.com/PedestrianDynamics/jupedsim-web-community>`_
-editor.
+editor. The trajectories it writes are analysed with
+:doc:`PedPy <pedpy:index>`.
 
 .. image:: _static/jupedsim-scenarios-demo.gif
    :alt: Demo — a few lines of Python to load and run a scenario
@@ -51,7 +51,7 @@ Where the main :doc:`jupedsim package <jupedsim:index>` exposes the
 simulation primitives (geometry, agents, models, journeys),
 ``jupedsim-scenarios`` operates one level up: it consumes a scenario
 **as exported from the web editor** — a JSON config plus a WKT geometry,
-packaged as a zip — and gives you three things:
+packaged as a zip — and gives you:
 
 - :py:func:`~jupedsim_scenarios.run_scenario` — run one scenario, get
   back a :py:class:`~jupedsim_scenarios.ScenarioResult` with metrics
@@ -63,9 +63,12 @@ packaged as a zip — and gives you three things:
 - :py:func:`~jupedsim_scenarios.run_sweep_from_factory` — factory-style
   sweeps for studies where the geometry itself depends on the trial
   parameters.
-- :py:func:`~jupedsim_scenarios.run_local` — the seed sweep behind
-  ``jps-scenarios sweep``: writes ``scenario.json``, ``sweep.json`` and
-  the trial sqlites into one directory, ready for ``jps-scenarios report``.
+- :py:func:`~jupedsim_scenarios.run_local` — a plain seed sweep: writes
+  ``scenario.json``, ``sweep.json`` and the trial sqlites into one
+  directory.
+
+Analysis is not part of the library. See
+:doc:`notebooks/cookbook/run_to_pedpy` for the hand-over to PedPy.
 
 Install
 =======
@@ -86,8 +89,16 @@ Quick start
 
     print(result.evacuation_time)        # seconds
     print(result.agents_evacuated, "/", result.total_agents)
-    df = result.trajectory_dataframe()   # pandas DataFrame
+    print(result.sqlite_file)            # the trajectory, as written by JuPedSim
     result.cleanup()
+
+``result.trajectory_dataframe()`` returns the trajectory as a pandas
+DataFrame. pandas is not installed with the library; it comes with the
+``viz`` extra:
+
+.. code:: bash
+
+    pip install "jupedsim-scenarios[viz]"
 
 In a hurry? The :doc:`5-minute quickstart <notebooks/howtos/00_quickstart>`
 uses a tiny scenario shipped with the repo — no web-editor export
@@ -104,7 +115,6 @@ Where to next
 - :doc:`choosing_an_entrypoint` — decision table mapping goals to
   API calls.
 - :doc:`troubleshooting` — common pitfalls and their fixes.
-- :doc:`cli` — ``jps-scenarios`` command-line reference.
 
 Citation
 ========
@@ -119,7 +129,7 @@ is in place.
 Status
 ======
 
-Single-run, Monte Carlo sweeps (multi-process), save/resume of
-sweeps, and a ``jps-scenarios`` CLI are shipped. See the
+Single-run, Monte Carlo sweeps (multi-process) and save/resume of
+sweeps are shipped. See the
 `CHANGELOG <https://github.com/PedestrianDynamics/jupedsim-scenarios/blob/main/CHANGELOG.md>`_
 for the full release history.

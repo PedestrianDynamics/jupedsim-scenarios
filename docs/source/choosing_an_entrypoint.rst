@@ -28,9 +28,6 @@ Pick the smallest tool that fits your goal.
    * - Build a scenario in pure Python (no web editor)
      - :py:class:`~jupedsim_scenarios.Scenario` constructor
      - :doc:`notebooks/howtos/09_build_from_scratch`
-   * - Drive a single run from a shell or CI pipeline
-     - ``jps-scenarios run`` CLI
-     - :doc:`cli`
 
 Rules of thumb
 ==============
@@ -46,9 +43,5 @@ Rules of thumb
   Provide a callable that returns a freshly-built ``Scenario`` for
   each parameter combination. Use this when ``axes + apply`` cannot
   express the variation.
-
-- **Notebook workflow → Python API.**
-  **Scripted pipeline → CLI.**
-  The CLI prints a one-line JSON summary suitable for shell parsing.
 
 See :doc:`concepts` for the underlying object model.

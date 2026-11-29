@@ -1,11 +1,10 @@
 """Seed sweep of one scenario into an output directory.
 
-:func:`run_local` is the library form of ``jps-scenarios sweep``: it
-loads the scenario, optionally scales it, runs every seed, and writes
-``scenario.json`` plus ``sweep.json`` next to the trial sqlites. It
-prints nothing; callers render ``progress`` themselves. The exported
-``run.py`` of the web app and the CLI both go through it so the output
-layout is defined once, and :func:`report.build_report` reads it back.
+:func:`run_local` loads the scenario, optionally scales it, runs every
+seed, and writes ``scenario.json`` plus ``sweep.json`` next to the trial
+sqlites. It prints nothing; callers render ``progress`` themselves. The
+exported ``run.py`` of the web app goes through it so the output layout
+is defined once.
 """
 
 from __future__ import annotations

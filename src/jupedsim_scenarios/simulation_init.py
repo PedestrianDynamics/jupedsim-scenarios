@@ -8,11 +8,10 @@ import subprocess
 import sys
 import zlib
 from collections import defaultdict
-from typing import Any
+from typing import Any, Protocol
 
 import jupedsim as jps
 import numpy as np
-import pedpy
 import shapely
 from shapely.geometry import Point, Polygon
 
@@ -32,12 +31,17 @@ from .population import (
 
 logger = logging.getLogger(__name__)
 
+
+class WalkableArea(Protocol):
+    """Anything that carries the walkable polygon as ``.polygon``."""
+
+    polygon: Polygon
+
 required_packages = [
     ("jupedsim", "jupedsim"),
     ("shapely", "shapely"),
     ("numpy", "numpy"),
     ("matplotlib", "matplotlib"),
-    ("pedpy", "pedpy"),
     ("ezdxf", "ezdxf"),
     ("plotly", "plotly"),
     ("geopandas", "geopandas"),
@@ -946,7 +950,7 @@ def build_agent_path_state(
 def initialize_simulation_from_json(
     json_path: str,
     simulation: jps.Simulation,
-    walkable_area: pedpy.WalkableArea,
+    walkable_area: WalkableArea,
     seed: int = 42,
     model_type: str = "CollisionFreeSpeedModel",
     global_parameters=None,
@@ -1005,7 +1009,7 @@ def initialize_simulation_from_json(
 def _initialize_complete_config(
     simulation: jps.Simulation,
     data: dict[str, Any],
-    walkable_area: pedpy.WalkableArea,
+    walkable_area: WalkableArea,
     seed: int,
     model_type: str,
     global_parameters=None,
@@ -1126,7 +1130,7 @@ def _build_fallback_checkpoint_chain(
 def _initialize_with_fallback(
     simulation: jps.Simulation,
     data: dict[str, Any],
-    walkable_area: pedpy.WalkableArea,
+    walkable_area: WalkableArea,
     seed: int,
     model_type: str,
     global_parameters=None,
@@ -2104,7 +2108,7 @@ def _add_agents(
     dist_geom: dict[str, list[list[float]]],
     dist_params: dict[str, dict[str, Any]],
     journey_data: dict[str, Any],
-    walkable_area: pedpy.WalkableArea,
+    walkable_area: WalkableArea,
     seed: int,
     model_type: str = "CollisionFreeSpeedModel",
     global_parameters=None,

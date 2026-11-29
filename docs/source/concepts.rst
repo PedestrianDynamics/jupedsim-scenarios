@@ -70,13 +70,14 @@ Inspecting the plan
 ===================
 
 ``scenario.plot()`` draws the walkable area with labelled
-distributions, exits, zones, and checkpoints. Two arguments turn it
+distributions, exits, zones, and checkpoints. It needs matplotlib,
+which comes with the ``viz`` extra. Two arguments turn it
 into a before/after view of a run:
 
 - ``show_journeys=True`` (the default) overlays each journey's route
   as curved arrows in stage order. Both schema versions are read,
   so current web-editor exports (``journeys_v2``) show routes too.
-- ``trajectories=`` takes a ``ScenarioResult`` (or a pedpy
+- ``trajectories=`` takes a ``ScenarioResult`` (or a PedPy
   ``TrajectoryData``) and draws the agent paths from a completed run
   on top of the plan. Use ``show_trajectories=False`` to force it off.
 
@@ -96,13 +97,15 @@ summary metrics (``evacuation_time``, ``agents_evacuated``,
 ``frame_rate``, …) and owns a **temporary SQLite trajectory file**
 written by the simulator.
 
-Two things to remember:
+Three things to remember:
 
 - ``trajectory_dataframe()`` materializes the trajectory as a
-  pandas DataFrame compatible with :doc:`pedpy <pedpy:index>`.
+  pandas DataFrame compatible with :doc:`pedpy <pedpy:index>`. It
+  needs pandas, which comes with the ``viz`` extra.
 - ``visualise()`` returns an interactive plotly animation of the run
   — agents coloured by speed, with a play button and time slider.
-  Pass ``save_path="run.html"`` to write a self-contained file.
+  Pass ``save_path="run.html"`` to write a self-contained file. It
+  needs the ``viz`` extra.
 - ``cleanup()`` deletes the temp sqlite. Call it when you are done,
   or wrap your run in a ``try / finally`` block. The file does not
   vanish on garbage collection.
@@ -115,6 +118,19 @@ Two things to remember:
         # ...analysis...
     finally:
         result.cleanup()
+
+Analysis itself is done with PedPy, which reads the trajectory file
+directly. PedPy expects a ``Path``, and ``sqlite_file`` is a string:
+
+.. code-block:: python
+
+    from pathlib import Path
+
+    import pedpy
+
+    traj = pedpy.load_trajectory_from_jupedsim_sqlite(
+        trajectory_file=Path(result.sqlite_file)
+    )
 
 SweepResult — the persisted study
 =================================
