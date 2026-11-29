@@ -377,13 +377,10 @@ def test_touching_areas_are_merged_into_one_polygon():
     assert merged.equals(Polygon([[18, 2], [20, 2], [20, 3], [18, 3]]))
 
 
-@pytest.mark.parametrize("routed", [False, True], ids=["unrouted", "closed_route"])
-def test_scenario_without_an_exit_is_not_supported_yet(routed):
+def test_scenario_without_an_exit_is_not_supported_yet():
+    # Without an exit every start area needs routes; they are closed ones.
     data = corridor(routes={"r": {"targets": ["desk"]}})
     data.pop("exits")
-    if not routed:
-        data.pop("routes")
-        data["start_areas"]["hall"].pop("routes")
     with pytest.raises(
         ScenarioFormatError, match="a scenario without an exit is not supported yet"
     ) as excinfo:

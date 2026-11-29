@@ -4,6 +4,8 @@ Every exit and waypoint becomes a JuPedSim target with one route, "from
 wherever you are, go to this target". An agent carries the targets of its
 v3 route and an index; when JuPedSim reports that it reached its current
 target, the engine reroutes it to the next one. An exit removes the agent.
+A closed route, one that does not end in an exit, starts again at its
+first target, so its agents go round until ``max_time``.
 
 A waypoint with a waiting time or a throughput limit holds the agent
 before it goes on (see :mod:`jupedsim_scenarios.behaviours`). An exit with
@@ -42,26 +44,6 @@ from .geometry import build_geometry
 from .runner import _build_model
 from .speed import Speeds
 
-_NOT_YET = "not supported yet"
-
-
-def _unsupported(path: str, feature: str) -> NotImplementedError:
-    return NotImplementedError(f"{path}: {feature} {_NOT_YET}")
-
-
-def _reject_open_ends(data: dict) -> None:
-    exits = data.get("exits", {})
-    if not exits:
-        raise _unsupported("exits", "a scenario without an exit is")
-    for name, route in data.get("routes", {}).items():
-        if route["targets"][-1] not in exits:
-            raise _unsupported(f"routes.{name}", "a route that does not end in an exit is")
-
-
-def _reject_unsupported(data: dict) -> None:
-    """Raise for features the engine does not run yet, naming the element."""
-    _reject_open_ends(data)
-
 
 @dataclass
 class _Agent:
@@ -70,6 +52,7 @@ class _Agent:
     local_id: int
     targets: list[str]
     radius: float
+    closed: bool
     index: int = 0
 
     @property
@@ -82,7 +65,6 @@ class Engine:
 
     def __init__(self, data: dict, *, seed: int | None, dt: float | None, writer) -> None:
         validate(data)
-        _reject_unsupported(data)
         check_agent_fields(data)
         self._data = data
         self.seed: int = seed if seed is not None else int(data["simulation"]["seed"])
@@ -238,7 +220,8 @@ class Engine:
         agent = self.simulation.add_agent(location, route=self._routes[targets[0]], state=state)
         local_id = len(self.agent_ids) + 1
         self.agent_ids[agent.id] = local_id
-        self._agents[agent.id] = _Agent(local_id, targets, radius)
+        closed = targets[-1] not in self._data.get("exits", {})
+        self._agents[agent.id] = _Agent(local_id, targets, radius, closed)
         return agent.id
 
     # -- stepping -----------------------------------------------------------
@@ -299,7 +282,7 @@ class Engine:
         agent = self._agents.get(agent_id)
         if agent is None:
             return
-        if agent.current in self._data["exits"]:
+        if agent.current in self._data.get("exits", {}):
             self._leaving[agent_id] = agent.current
             self.simulation.mark_agent_for_removal(self.simulation.agent(agent_id))
             return
@@ -307,8 +290,9 @@ class Engine:
 
     def _advance(self, agent_id: int, agent: _Agent) -> None:
         agent.index += 1
-        if agent.index == len(agent.targets):
+        if agent.index == len(agent.targets) and not agent.closed:
             return  # reached its exit; JuPedSim removes it
+        agent.index %= len(agent.targets)
         self.simulation.agent(agent_id).reroute(route=self._routes[agent.current])
 
     def step(self) -> None:
@@ -326,6 +310,12 @@ class Engine:
         if self.time >= self._max_time:
             return True
         return self.simulation.agent_count() == 0 and self._arrivals.outstanding == 0
+
+    @property
+    def settled(self) -> bool:
+        """True when every agent left is on a closed route and none is to come."""
+        on_closed = all(agent.closed for agent in self._agents.values())
+        return on_closed and self._arrivals.outstanding == 0
 
     def counts(self) -> dict[str, int]:
         created = len(self.agent_ids)

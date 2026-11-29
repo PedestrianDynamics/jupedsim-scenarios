@@ -505,6 +505,9 @@ def _check_start_area_references(data: dict) -> None:
             _check_reference(item["profile"], profiles, f"{path}.profiles[{i}].profile", "profile")
         for i, item in enumerate(area.get("routes", [])):
             _check_reference(item["route"], routes, f"{path}.routes[{i}].route", "route")
+        if "routes" not in area and not data.get("exits"):
+            # Without routes an agent walks to the nearest exit.
+            raise _fail(path, "needs routes in a scenario without exits")
 
 
 def _check_route_targets(data: dict) -> None:

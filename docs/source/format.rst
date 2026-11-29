@@ -716,7 +716,8 @@ rules: unique ids per namespace, references that resolve, areas that
 overlap their region, valid polygons, a window whose ``end`` is greater
 than its ``start``, windows that do not overlap, a window that starts
 before ``simulation.max_time``, an exit only as the last target of a
-route, ``a`` at most ``b`` for a uniform pre-movement, and finite
+route, ``routes`` for every start area of a scenario without exits,
+``a`` at most ``b`` for a uniform pre-movement, and finite
 numbers (Python's ``json`` module reads ``NaN`` and ``Infinity``).
 ``validate`` checks these as well,
 and :py:func:`~jupedsim_scenarios.load_scenario` and

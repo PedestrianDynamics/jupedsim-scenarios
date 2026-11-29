@@ -183,25 +183,6 @@ def test_exit_area_on_each_floor_takes_agents_of_that_floor():
     assert all(exit_area.contains(Point(x, y)) for x, y in zip(last["x"], last["y"], strict=True))
 
 
-def _open_route(data):
-    data["routes"]["direct"]["targets"] = ["north"]
-
-
-@pytest.mark.parametrize(
-    ("element", "feature", "change"),
-    [
-        ("routes.direct", "a route that does not end in an exit", _open_route),
-    ],
-)
-def test_each_unsupported_feature_names_itself_and_the_element(element, feature, change):
-    data = _two_routes()
-    change(data)
-
-    message = f"{element}: {feature} (is|are) not supported yet$".replace(".", r"\.", 1)
-    with pytest.raises(NotImplementedError, match=message):
-        run_scenario(Scenario(data), engine="native")
-
-
 def test_a_geometry_with_unreachable_cells_names_the_geometry():
     # Two rooms joined by a gap narrower than a floor-field cell.
     gap = 0.1

@@ -61,7 +61,15 @@ from .engine_input import (
     model_section,
     to_engine_input,
 )
-from .format_v3 import MAX_SEED, MODEL_TYPES, SAMPLED_DISTRIBUTIONS, check_arrivals, validate
+from .format_v3 import (
+    MAX_SEED,
+    MODEL_TYPES,
+    SAMPLED_DISTRIBUTIONS,
+    check_arrivals,
+    region_polygons,
+    validate,
+)
+from .geometry import area_of
 from .population import PopulationMixError
 from .simulation_init import (
     _find_nearest_exit,
@@ -363,6 +371,18 @@ def _group_paths(rows) -> list[tuple[list[float], list[float]]]:
     return list(paths.values())
 
 
+def _region_paths(trajectories, shown: list[str]) -> list[tuple[list[float], list[float]]]:
+    """Agent paths of a native-engine run, the points in the ``shown`` regions only."""
+    if not isinstance(trajectories, ScenarioResult) or trajectories.region_names is None:
+        raise ValueError(
+            "trajectories on a scenario with several regions need the ScenarioResult "
+            "of a run with engine='native', which records each point's region"
+        )
+    table = trajectories.trajectory_dataframe().sort_values(["id", "frame"])
+    table = table[table["region"].isin(shown)]
+    return _group_paths(zip(table["id"], table["x"], table["y"], strict=True))
+
+
 def _open_ring(coordinates) -> list[list[float]]:
     """``coordinates`` as the format's outline: ``[[x, y], ...]`` without the closing point."""
     return _normalize_polygon_coords(coordinates)[:-1]
@@ -403,12 +423,13 @@ def _sampled_value(current: dict, kwargs: dict[str, Any], field_name: str) -> di
     return spec
 
 
-def _start_area_agents(area: dict, region) -> int:
+def _start_area_agents(data: dict, area: dict) -> int:
     """Agents a start area creates: its initial population plus its arrivals."""
     initial = area.get("initial", {})
     count = initial.get("number", 0)
-    if "density" in initial:
-        count = round(initial["density"] * Polygon(area["boundary"]).intersection(region).area)
+    # A start area in an unknown region (a document not yet validated) holds no one.
+    if "density" in initial and area["region"] in region_polygons(data):
+        count = round(initial["density"] * area_of(data, area["region"], area["boundary"]))
     return count + sum(window["number"] for window in area.get("arrivals", []))
 
 
@@ -566,11 +587,7 @@ class Scenario:
         return json.dumps(self.raw, indent=2)
 
     def _total_agents(self) -> int:
-        regions = {r["id"]: Polygon(r["boundary"], r.get("holes", [])) for r in self.regions.values()}
-        return sum(
-            _start_area_agents(area, regions.get(area["region"], Polygon()))
-            for area in self.start_areas.values()
-        )
+        return sum(_start_area_agents(self.raw, area) for area in self.start_areas.values())
 
     def __repr__(self) -> str:
         # One line: the default dataclass repr would dump ``raw``.
@@ -627,7 +644,7 @@ class Scenario:
             lines.append(f"    {route_id}: {' -> '.join(route['targets'])}")
         return "\n".join(lines)
 
-    def plot(self, ax=None, *, show_routes: bool = True,
+    def plot(self, ax=None, *, region: str | None = None, show_routes: bool = True,
              trajectories=None, show_trajectories: bool | None = None):
         """Plot the scenario geometry with start areas, exits, zones and waypoints labelled by id.
 
@@ -646,19 +663,158 @@ class Scenario:
         ``show_trajectories`` forces the overlay on/off; left at ``None`` it is
         drawn whenever ``trajectories`` is given.
 
-        Returns the matplotlib Axes so callers can further customise the figure.
+        ``region`` draws one region or connector (its horizontal projection)
+        with the elements that lie in it. A scenario with several floor
+        regions draws one panel per floor, each connector on the panel of the
+        floor it starts from; trajectories are split by region, so they must
+        come from a run on the native engine.
+
+        Returns the matplotlib Axes so callers can further customise the
+        figure; a list of Axes, one per floor, when there are several panels.
         """
         import matplotlib.pyplot as plt
+
+        if show_trajectories and trajectories is None:
+            raise ValueError(
+                "show_trajectories=True requires a trajectories= argument"
+            )
+        panels = self._plot_panels(region)
+        if len(panels) == 1:
+            if ax is None:
+                _, ax = plt.subplots(figsize=(12, 7), constrained_layout=True)
+            self._plot_panel(ax, *panels[0], show_routes, trajectories, show_trajectories)
+            return ax
+        if ax is not None:
+            raise ValueError(
+                f"the scenario has floor regions {list(self.regions)}; "
+                "pass region= to draw one of them on ax"
+            )
+        _, axes = plt.subplots(
+            1, len(panels), figsize=(7 * len(panels), 7), constrained_layout=True
+        )
+        for panel_ax, panel in zip(axes, panels, strict=True):
+            self._plot_panel(panel_ax, *panel, show_routes, trajectories, show_trajectories)
+        return list(axes)
+
+    def _single_region(self) -> bool:
+        return len(self.regions) == 1 and not self.raw["geometry"].get("connectors")
+
+    def _plot_panels(self, region: str | None) -> list[tuple[str | None, list[str]]]:
+        """Each panel's region named in its title (``None`` for the only one) and
+        the regions and connectors it draws."""
+        if region is not None:
+            name = self._region_id(region)
+            return [(name, [name])]
+        if self._single_region():
+            return [(None, list(self.regions))]
+        connectors = self.raw["geometry"].get("connectors", [])
+        return [
+            (floor, [floor, *(c["id"] for c in connectors if c["from"] == floor)])
+            for floor in self.regions
+        ]
+
+    def _plot_panel(self, ax, titled: str | None, shown: list[str], show_routes: bool,
+                    trajectories, show_trajectories: bool | None) -> None:
         from matplotlib.patches import Polygon as MplPolygon
 
-        if ax is None:
-            _, ax = plt.subplots(figsize=(12, 7), constrained_layout=True)
-
         # Walkable area (exterior + interior holes as walls)
+        polygons = region_polygons(self.raw)
+        for name in shown:
+            self._plot_walkable(ax, polygons[name])
+
+        palette = {
+            "start_area": "#2563EB",
+            "exit": "#DC2626",
+            "zone": "#059669",
+            "waypoint": "#D97706",
+        }
+
+        def _plot_element(boundary, color, label, alpha=0.35):
+            poly = MplPolygon(boundary, closed=True, facecolor=color,
+                              edgecolor=color, alpha=alpha, linewidth=1.5, zorder=2)
+            ax.add_patch(poly)
+            cx, cy = _centroid(boundary)
+            ax.text(cx, cy, label, ha="center", va="center",
+                    fontsize=8, fontweight="bold", color=color, zorder=3)
+
+        start_areas = [e for e in self.list_start_areas()
+                       if self.start_areas[e["id"]]["region"] in shown]
+        for entry in start_areas:
+            area = self.start_areas[entry["id"]]
+            _plot_element(area["boundary"], palette["start_area"],
+                          f"{entry['id']}\n({entry['agents']} ag)")
+
+        exits = self._areas_in("exits", shown)
+        for exit_id, area in exits:
+            _plot_element(area["boundary"], palette["exit"], exit_id, alpha=0.5)
+
+        zones = {k: z for k, z in self.zones.items() if z["region"] in shown}
+        for zone_id, zone in zones.items():
+            boundary = zone.get("boundary") or list(polygons[zone["region"]].exterior.coords)[:-1]
+            _plot_element(boundary, palette["zone"],
+                          f"{zone_id}\n(sf={zone['speed_factor']})", alpha=0.25)
+
+        waits = {e["id"]: e["waiting_time"] for e in self.list_waypoints()}
+        waypoints = self._areas_in("waypoints", shown)
+        for waypoint_id, area in waypoints:
+            _plot_element(area["boundary"], palette["waypoint"],
+                          f"{waypoint_id}\n(w={waits[waypoint_id]}s)", alpha=0.3)
+
+        route_paths = self._route_paths(shown) if show_routes else []
+        if titled is not None:
+            # A route that leaves the panel keeps only its arrows inside it.
+            route_paths = [points for points in route_paths if len(points) > 1]
+        draw_routes = bool(route_paths)
+
+        # Legend
+        from matplotlib.artist import Artist
+        from matplotlib.lines import Line2D
+        from matplotlib.patches import Patch
+        handles: list[Artist] = []
+        if start_areas:
+            handles.append(Patch(facecolor=palette["start_area"], alpha=0.35, label="Start area"))
+        if exits:
+            handles.append(Patch(facecolor=palette["exit"], alpha=0.5, label="Exit"))
+        if zones:
+            handles.append(Patch(facecolor=palette["zone"], alpha=0.25, label="Zone"))
+        if waypoints:
+            handles.append(Patch(facecolor=palette["waypoint"], alpha=0.3, label="Waypoint"))
+        if draw_routes:
+            handles.append(Line2D([], [], color="#7C3AED", linewidth=1.5, label="Route"))
+        if handles:
+            ax.legend(handles=handles, loc="best", frameon=False, fontsize=9)
+
+        if draw_routes:
+            self._plot_routes(ax, route_paths)
+
+        if trajectories is not None and (
+            show_trajectories or show_trajectories is None
+        ):
+            self._plot_trajectories(ax, trajectories, None if self._single_region() else shown)
+
+        title = f"Scenario: {self.source_path or '(in-memory)'}"
+        ax.set_aspect("equal")
+        ax.set_xlabel("x [m]")
+        ax.set_ylabel("y [m]")
+        ax.set_title(title if titled is None else f"{title}, region {titled}", pad=10)
+        ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.3)
+        ax.spines["top"].set_visible(False)
+        ax.spines["right"].set_visible(False)
+
+    def _areas_in(self, section: str, shown: list[str]) -> list[tuple[str, dict]]:
+        """``(target id, area)`` of every area of the section's targets in ``shown``."""
+        return [
+            (name, area)
+            for name, target in self.raw.get(section, {}).items()
+            for area in target["areas"]
+            if area["region"] in shown
+        ]
+
+    @staticmethod
+    def _plot_walkable(ax, walkable) -> None:
         from matplotlib.patches import PathPatch
         from matplotlib.path import Path as MplPath
 
-        walkable = self.walkable_polygon
         exterior_coords = list(walkable.exterior.coords)
         codes = [MplPath.MOVETO] + [MplPath.LINETO] * (len(exterior_coords) - 2) + [MplPath.CLOSEPOLY]
         verts = list(exterior_coords)
@@ -680,98 +836,24 @@ class Scenario:
             ix, iy = interior.xy
             ax.plot(ix, iy, color="#3a3a3a", linewidth=1.5, zorder=1)
 
-        palette = {
-            "start_area": "#2563EB",
-            "exit": "#DC2626",
-            "zone": "#059669",
-            "waypoint": "#D97706",
-        }
-
-        def _plot_element(boundary, color, label, alpha=0.35):
-            poly = MplPolygon(boundary, closed=True, facecolor=color,
-                              edgecolor=color, alpha=alpha, linewidth=1.5, zorder=2)
-            ax.add_patch(poly)
-            cx, cy = _centroid(boundary)
-            ax.text(cx, cy, label, ha="center", va="center",
-                    fontsize=8, fontweight="bold", color=color, zorder=3)
-
-        for entry in self.list_start_areas():
-            area = self.start_areas[entry["id"]]
-            _plot_element(area["boundary"], palette["start_area"],
-                          f"{entry['id']}\n({entry['agents']} ag)")
-
-        for exit_id, target in self.exits.items():
-            for area in target["areas"]:
-                _plot_element(area["boundary"], palette["exit"], exit_id, alpha=0.5)
-
-        for zone_id, zone in self.zones.items():
-            boundary = zone.get("boundary") or list(walkable.exterior.coords)[:-1]
-            _plot_element(boundary, palette["zone"],
-                          f"{zone_id}\n(sf={zone['speed_factor']})", alpha=0.25)
-
-        for entry in self.list_waypoints():
-            for area in self.waypoints[entry["id"]]["areas"]:
-                _plot_element(area["boundary"], palette["waypoint"],
-                              f"{entry['id']}\n(w={entry['waiting_time']}s)", alpha=0.3)
-
-        if show_trajectories and trajectories is None:
-            raise ValueError(
-                "show_trajectories=True requires a trajectories= argument"
-            )
-
-        route_paths = self._route_paths() if show_routes else []
-        draw_routes = bool(route_paths)
-
-        # Legend
-        from matplotlib.artist import Artist
-        from matplotlib.lines import Line2D
-        from matplotlib.patches import Patch
-        handles: list[Artist] = []
-        if self.start_areas:
-            handles.append(Patch(facecolor=palette["start_area"], alpha=0.35, label="Start area"))
-        if self.exits:
-            handles.append(Patch(facecolor=palette["exit"], alpha=0.5, label="Exit"))
-        if self.zones:
-            handles.append(Patch(facecolor=palette["zone"], alpha=0.25, label="Zone"))
-        if self.waypoints:
-            handles.append(Patch(facecolor=palette["waypoint"], alpha=0.3, label="Waypoint"))
-        if draw_routes:
-            handles.append(Line2D([], [], color="#7C3AED", linewidth=1.5, label="Route"))
-        if handles:
-            ax.legend(handles=handles, loc="best", frameon=False, fontsize=9)
-
-        if draw_routes:
-            self._plot_routes(ax, route_paths)
-
-        if trajectories is not None and (
-            show_trajectories or show_trajectories is None
-        ):
-            self._plot_trajectories(ax, trajectories)
-
-        ax.set_aspect("equal")
-        ax.set_xlabel("x [m]")
-        ax.set_ylabel("y [m]")
-        ax.set_title(f"Scenario: {self.source_path or '(in-memory)'}", pad=10)
-        ax.grid(True, linestyle="--", linewidth=0.5, alpha=0.3)
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        return ax
-
-    def _element_centroids(self) -> dict[tuple[str, str], tuple[float, float]]:
-        """Centroid of every start area and target, keyed by ``(section, id)``."""
+    def _element_centroids(self, shown: list[str]) -> dict[tuple[str, str], tuple[float, float]]:
+        """Centroid of every start area and target in ``shown``, keyed by ``(section, id)``."""
         centroids = {
             ("start_areas", area_id): _centroid(area["boundary"])
             for area_id, area in self.start_areas.items()
+            if area["region"] in shown
         }
         for section in ("exits", "waypoints"):
-            for target_id, target in self.raw.get(section, {}).items():
-                points = [p for area in target["areas"] for p in area["boundary"]]
-                centroids[(section, target_id)] = _centroid(points)
+            points: dict[str, list] = {}
+            for target_id, area in self._areas_in(section, shown):
+                points.setdefault(target_id, []).extend(area["boundary"])
+            centroids.update({(section, k): _centroid(v) for k, v in points.items()})
         return centroids
 
-    def _route_paths(self) -> list[list[tuple[float, float]]]:
-        """Points of each drawn route: a start area that uses it, then its targets."""
-        centroids = self._element_centroids()
+    def _route_paths(self, shown: list[str]) -> list[list[tuple[float, float]]]:
+        """Points of each drawn route: a start area that uses it, then its targets,
+        those in ``shown`` only."""
+        centroids = self._element_centroids(shown)
         paths = []
         for route_id, route in self.routes.items():
             targets = [
@@ -782,6 +864,7 @@ class Scenario:
                 centroids[("start_areas", area_id)]
                 for area_id, area in self.start_areas.items()
                 if any(item["route"] == route_id for item in area.get("routes", []))
+                and ("start_areas", area_id) in centroids
             ]
             for start in starts or [None]:
                 paths.append([p for p in [start, *targets] if p is not None])
@@ -804,9 +887,11 @@ class Scenario:
                     zorder=4,
                 )
 
-    def _plot_trajectories(self, ax, trajectories) -> None:
+    def _plot_trajectories(self, ax, trajectories, shown: list[str] | None) -> None:
         # Thin, faint lines keep dense bundles legible over the labelled plan.
-        if isinstance(trajectories, ScenarioResult):
+        if shown is not None:
+            paths = _region_paths(trajectories, shown)
+        elif isinstance(trajectories, ScenarioResult):
             paths = trajectories._agent_paths()
         else:
             data = trajectories.data.sort_values(["id", "frame"])
@@ -991,12 +1076,11 @@ class Scenario:
         ``agents`` counts the initial population and all arrivals;
         ``arrivals`` is true when the area has arrival windows.
         """
-        regions = {r["id"]: Polygon(r["boundary"], r.get("holes", [])) for r in self.regions.values()}
         return [
             {
                 "index": i,
                 "id": area_id,
-                "agents": _start_area_agents(area, regions.get(area["region"], Polygon())),
+                "agents": _start_area_agents(self.raw, area),
                 "arrivals": bool(area.get("arrivals")),
             }
             for i, (area_id, area) in enumerate(self.start_areas.items())
@@ -2476,9 +2560,17 @@ class ScenarioRunner:
 
         all_evacuated = remaining == 0 and not_created == 0
         timed_out = evacuation_time >= max_time and not all_evacuated
+        # Agents on closed routes go round until max_time; that is the end of the run.
+        settled = timed_out and self._engine is not None and self._engine.settled
         if all_evacuated:
             status = "completed"
             message = "All agents evacuated before reaching the maximum simulation time."
+        elif settled:
+            status = "completed"
+            message = (
+                "Simulation reached max_simulation_time; "
+                "every remaining agent is on a closed route."
+            )
         elif timed_out:
             status = "timeout"
             message = "Simulation reached max_simulation_time with remaining agents."
@@ -2494,7 +2586,7 @@ class ScenarioRunner:
         dt = float(self._simulation.delta_time())
         frame_rate = 1.0 / (dt * self._every_nth_frame) if dt > 0 else 0.0
         metrics = {
-            "success": all_evacuated,
+            "success": all_evacuated or settled,
             "status": status,
             "message": message,
             "evacuation_time": round(evacuation_time, 2),
