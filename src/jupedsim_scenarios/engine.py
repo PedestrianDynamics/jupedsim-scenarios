@@ -5,6 +5,14 @@ wherever you are, go to this target". An agent carries the targets of its
 v3 route and an index; when JuPedSim reports that it reached its current
 target, the engine reroutes it to the next one. An exit removes the agent.
 
+A waypoint with a waiting time or a throughput limit holds the agent
+before it goes on (see :mod:`jupedsim_scenarios.behaviours`). An exit with
+a throughput limit gets a gate, an unnamed waypoint over its areas: the
+route to the exit leads to the gate, and an agent the gate lets through
+is removed at once, recorded as leaving through the exit. Walking on into
+the exit instead would make the spacing of removals depend on how far the
+crowd has pushed a queued agent out of the area.
+
 Agents get run-local ids 1, 2, 3, ... in creation order; JuPedSim's ids
 count per process and are kept only in :attr:`Engine.agent_ids`.
 """
@@ -19,9 +27,10 @@ from typing import Any
 
 import jupedsim as jps
 import numpy as np
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
+from .behaviours import Holds
 from .engine_input import PROFILE_FIELDS, _complete_profile, _percentages, _translate_model
 from .format_v3 import ScenarioFormatError, validate
 from .geometry import area_of, build_geometry
@@ -35,24 +44,10 @@ from .simulation_init import (
 )
 
 _NOT_YET = "not supported yet"
-_TARGET_SECTIONS = ("exits", "waypoints")
 
 
 def _unsupported(path: str, feature: str) -> NotImplementedError:
     return NotImplementedError(f"{path}: {feature} {_NOT_YET}")
-
-
-def _reject_held_target(path: str, target: dict) -> None:
-    if "max_throughput" in target:
-        raise _unsupported(path, "a throughput limit is")
-    if "waiting_time" in target:
-        raise _unsupported(path, "a waiting time is")
-
-
-def _reject_held_targets(data: dict) -> None:
-    for section in _TARGET_SECTIONS:
-        for name, target in data.get(section, {}).items():
-            _reject_held_target(f"{section}.{name}", target)
 
 
 def _reject_start_area_features(data: dict) -> None:
@@ -81,7 +76,6 @@ def _reject_open_ends(data: dict) -> None:
 
 def _reject_unsupported(data: dict) -> None:
     """Raise for features the engine does not run yet, naming the element."""
-    _reject_held_targets(data)
     for name in data.get("zones", {}):
         raise _unsupported(f"zones.{name}", "a speed zone is")
     _reject_start_area_features(data)
@@ -135,6 +129,7 @@ class _Agent:
 
     local_id: int
     targets: list[str]
+    radius: float
     index: int = 0
 
     @property
@@ -165,8 +160,14 @@ class Engine:
         except jps.SimulationError as error:
             # The floor fields reject a geometry with walkable cells no path reaches.
             raise ScenarioFormatError("geometry", str(error)) from error
+        # For a gated exit _targets holds the exit, _entries and _routes its
+        # gate; for any other target the two are the same.
         self._targets: dict[str, jps.RouteTarget] = {}
+        self._entries: dict[str, jps.RouteTarget] = {}
         self._routes: dict[str, jps.Route] = {}
+        self._holds = Holds(data, self.seed)
+        # Agents a gate let through: JuPedSim id to the exit they leave by.
+        self._leaving: dict[int, str] = {}
         self._add_targets()
         self._agents: dict[int, _Agent] = {}
         self.agent_ids: dict[int, int] = {}
@@ -184,6 +185,8 @@ class Engine:
         used = {t for route in self._data.get("routes", {}).values() for t in route["targets"]}
         for name, spec in self._data.get("exits", {}).items():
             self._add_target(f"exits.{name}", name, jps.Exit(self._areas(spec)))
+            if self._holds.gated(name):
+                self._add_gate(f"exits.{name}", name, spec)
         for name, spec in self._data.get("waypoints", {}).items():
             if name in used:
                 self._add_target(f"waypoints.{name}", name, jps.Waypoint(self._areas(spec)))
@@ -201,9 +204,19 @@ class Engine:
         except jps.SimulationError as error:
             raise ScenarioFormatError(path, str(error)) from error
         self._targets[name] = target
-        self._routes[name] = self.simulation.add_route(
-            [jps.FixedTransition(jps.AGENT_LOCATION, target)]
-        )
+        self._entries[name] = target
+        self._routes[name] = self._route_to(target)
+
+    def _add_gate(self, path: str, name: str, spec: dict) -> None:
+        try:
+            gate = self.simulation.add_target(jps.Waypoint(self._areas(spec)))
+        except jps.SimulationError as error:
+            raise ScenarioFormatError(path, str(error)) from error
+        self._entries[name] = gate
+        self._routes[name] = self._route_to(gate)
+
+    def _route_to(self, target: jps.RouteTarget) -> jps.Route:
+        return self.simulation.add_route([jps.FixedTransition(jps.AGENT_LOCATION, target)])
 
     def _positions(self, area_id: str, area: dict, params: dict, number: int) -> list:
         spawn_area = Polygon(area["boundary"]).intersection(self._built.polygon(area["region"]))
@@ -236,7 +249,7 @@ class Engine:
                 self._model_params,
             )
             targets = self._choose_targets(area, location, route_rng)
-            self._add_agent(f"start_areas.{area_id}", location, targets, state)
+            self._add_agent(f"start_areas.{area_id}", location, targets, state, float(radius))
 
     def _choose_targets(self, area: dict, location, rng: random.Random) -> list[str]:
         """The agent's route by weight, or the exit with the lowest travel time."""
@@ -248,35 +261,80 @@ class Engine:
         travel = self.simulation.travel_time
         return [min(exits, key=lambda name: travel(self._targets[name], location))]
 
-    def _add_agent(self, path: str, location, targets: list[str], state) -> int:
+    def _add_agent(self, path: str, location, targets: list[str], state, radius: float) -> int:
         try:
             agent = self.simulation.add_agent(location, route=self._routes[targets[0]], state=state)
         except jps.SimulationError as error:
             raise ScenarioFormatError(path, str(error)) from error
         local_id = len(self.agent_ids) + 1
         self.agent_ids[agent.id] = local_id
-        self._agents[agent.id] = _Agent(local_id, targets)
+        self._agents[agent.id] = _Agent(local_id, targets, radius)
         return local_id
 
     # -- stepping -----------------------------------------------------------
 
     def _handle_events(self) -> None:
-        """Count removals and send agents that reached their target to the next one."""
+        """Count removals, act on arrivals and let held agents go on."""
         for removal in self.simulation.removed_agents():
             agent = self._agents.pop(removal.agent_id)
-            self.exits_taken[agent.local_id] = removal.exit.name if removal.exit else None
+            gated = self._leaving.pop(removal.agent_id, None)
+            self.exits_taken[agent.local_id] = removal.exit.name if removal.exit else gated
             self._evacuated += 1
         for record in self.simulation.reached_targets():
-            self._advance(record)
+            self._arrive(record)
+        for agent_id in self._holds.released(self.time):
+            self._release(agent_id)
 
-    def _advance(self, record) -> None:
+    def _arrive(self, record) -> None:
         agent = self._agents.get(record.agent_id)
-        if agent is None or record.target != self._targets[agent.current]:
+        if agent is None or record.target != self._entries[agent.current]:
+            return  # a location it was steered to, or its exit behind a gate
+        name = agent.current
+        if self._holds.gated(name):
+            self._holds.queue(record.agent_id, name)
+            self._steer(record.agent_id, record.location)
             return
+        if self._holds.waits(name):
+            self._wait(record, agent)
+            return
+        self._advance(record.agent_id, agent)
+
+    def _wait(self, record, agent: _Agent) -> None:
+        """Start the wait and steer the agent into the area it entered."""
+        region = self._built.region_ids[record.location.region_id]
+        room = self._room(agent.current, region, record.location, agent.radius)
+        point = self._holds.wait(record.agent_id, agent.local_id, agent.current, room, record.time)
+        if point is None:
+            self._steer(record.agent_id, record.location)  # the area is too narrow for it
+            return
+        self._steer(record.agent_id, self._built.regions[region].at(*point))
+
+    def _room(self, name: str, region: str, location, radius: float):
+        """Where in the target's nearest area in ``region`` the agent can stand."""
+        here = Point(location.x, location.y)
+        areas = [a for a in self._data["waypoints"][name]["areas"] if a["region"] == region]
+        area = min(areas, key=lambda a: Polygon(a["boundary"]).distance(here))
+        walkable = Polygon(area["boundary"]).intersection(self._built.polygon(region))
+        return walkable.buffer(-radius)
+
+    def _steer(self, agent_id: int, location) -> None:
+        self.simulation.agent(agent_id).reroute(steer_to=location)
+
+    def _release(self, agent_id: int) -> None:
+        agent = self._agents.get(agent_id)
+        if agent is None:
+            return
+        if agent.current in self._data["exits"]:
+            self._leaving[agent_id] = agent.current
+            self.simulation.mark_agent_for_removal(self.simulation.agent(agent_id))
+            return
+        self._advance(agent_id, agent)
+
+    def _advance(self, agent_id: int, agent: _Agent) -> None:
         agent.index += 1
         if agent.index == len(agent.targets):
             return  # reached its exit; JuPedSim removes it
-        self.simulation.agent(record.agent_id).reroute(route=self._routes[agent.current])
+        self.simulation.agent(agent_id).reroute(route=self._routes[agent.current])
 
     def step(self) -> None:
         """Advance one time step."""

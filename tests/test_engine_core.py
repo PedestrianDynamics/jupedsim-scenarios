@@ -183,10 +183,6 @@ def test_exit_area_on_each_floor_takes_agents_of_that_floor():
     assert all(exit_area.contains(Point(x, y)) for x, y in zip(last["x"], last["y"], strict=True))
 
 
-def _add_wait(data):
-    data["waypoints"]["north"]["waiting_time"] = {"distribution": "constant", "mean": 2.0}
-
-
 def _add_zone(data):
     data["zones"] = {"slow": {"region": "floor", "speed_factor": 0.5}}
 
@@ -202,17 +198,6 @@ def _add_premovement(data):
 @pytest.mark.parametrize(
     ("element", "feature", "change"),
     [
-        ("waypoints.north", "a waiting time", _add_wait),
-        (
-            "exits.open",
-            "a throughput limit",
-            lambda d: d["exits"]["open"].update(max_throughput=1.0),
-        ),
-        (
-            "waypoints.north",
-            "a throughput limit",
-            lambda d: d["waypoints"]["north"].update(max_throughput=1.0),
-        ),
         ("zones.slow", "a speed zone", _add_zone),
         ("start_areas.crowd", "arrivals", _add_arrivals),
         ("start_areas.crowd", "a pre-movement time", _add_premovement),
