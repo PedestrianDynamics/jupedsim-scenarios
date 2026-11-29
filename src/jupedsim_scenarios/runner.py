@@ -1746,6 +1746,18 @@ def _fail_if_strict_overdue(
     )
 
 
+def _next_agent_ordinal(spawning_info: dict) -> int:
+    """Count one more ``add_agent`` call of this run and return the count.
+
+    Arrivals seed their randomness from this ordinal instead of JuPedSim's
+    agent id, which counts per process. The count starts at the number of
+    initial agents and includes calls JuPedSim rejects, as its id counter
+    does, so in a fresh process the ordinal equals the agent id.
+    """
+    spawning_info["agent_ordinal"] += 1
+    return spawning_info["agent_ordinal"]
+
+
 def _try_spawn_one_flow_agent(
     *,
     simulation,
@@ -1797,6 +1809,7 @@ def _try_spawn_one_flow_agent(
                     exit_geometries=spawning_info.get("exit_geometries"),
                 )
 
+            ordinal = _next_agent_ordinal(spawning_info)
             agent_id = add_steered_agent(simulation, position, agent_state)
             agent_radii[agent_id] = flow_params.get("radius", 0.2)
             if premovement is not None:
@@ -1818,7 +1831,7 @@ def _try_spawn_one_flow_agent(
                     direct_steering_info=direct_steering_info,
                     waypoint_routing=spawning_info.get("waypoint_routing", {}),
                     seed=seed,
-                    agent_id=agent_id,
+                    agent_id=ordinal,
                     agent_radius=float(flow_params.get("radius", 0.2)),
                 )
                 if path_state:
@@ -1838,7 +1851,7 @@ def _try_spawn_one_flow_agent(
                         exit_id=exit_id,
                         exit_info=direct_steering_info[exit_id],
                         direct_steering_info=direct_steering_info,
-                        agent_id=agent_id,
+                        agent_id=ordinal,
                         seed=seed,
                     )
 
@@ -2174,6 +2187,7 @@ class ScenarioRunner:
         self._agent_radii = agent_radii
         self._spawning_info = spawning_info
         self._initial_agent_count = int(self._simulation.agent_count())
+        spawning_info["agent_ordinal"] = self._initial_agent_count
 
         # Per-tick mutable state, hoisted from the previous monolithic
         # run_scenario into instance attributes so step() can mutate
