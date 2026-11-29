@@ -4,7 +4,7 @@ The reduced param views built in ``simulation_init`` whitelist keys under
 their legacy ``v0*`` names, but the public Scenario API stores the
 canonical ``desired_speed*`` names (``_migrate_speed_aliases``). The
 ``set_agent_params`` compat mirror masked this for the mean; distributions
-authored via ``add_distribution`` (or loaded from modern JSON) silently
+authored via ``add_start_area`` (or loaded from modern JSON) silently
 lost mean, std, and distribution — every agent spawned at the 1.2 default
 with no spread. Same bug class as #67 (strict_spawning drop). This pins
 the canonical keys through ``_process_distributions`` and the sampler.

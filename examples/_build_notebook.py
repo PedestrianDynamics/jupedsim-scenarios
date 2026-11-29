@@ -174,7 +174,7 @@ and a side-by-side trajectory snapshot per model.
 code("""
 MODELS = [
     "SocialForceModel",
-    "CollisionFreeSpeedModel",
+    "CollisionFreeSpeedModelTordeux2016",
     "WarpDriverModel",
 ]
 
@@ -254,7 +254,7 @@ code("""
 WIDTHS = [0.8, 1.0, 1.2, 1.4, 1.6]
 MODELS_2D = [
     "SocialForceModel",
-    "CollisionFreeSpeedModel",
+    "CollisionFreeSpeedModelTordeux2016",
     "WarpDriverModel",
 ]
 
