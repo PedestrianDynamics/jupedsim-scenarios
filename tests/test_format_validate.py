@@ -28,6 +28,10 @@ EXPECTED_PATH = {
     "profile_without_mean": "agent_profiles.adult.desired_speed.mean",
     "gaussian_without_std": "agent_profiles.adult.desired_speed.std",
     "unknown_distribution": "agent_profiles.adult.desired_speed.distribution",
+    "not_finite": "geometry.regions.floor.height",
+    "seed_too_large": "simulation.seed",
+    "premovement_not_positive": "start_areas.hall.premovement.a",
+    "premovement_uniform_reversed": "start_areas.hall.premovement",
 }
 
 # Rejected by the validator only: the schema cannot express them.
@@ -36,6 +40,8 @@ CROSS_REFERENCE_ONLY = {
     "dangling_region",
     "dangling_route_target",
     "exit_inside_route",
+    "not_finite",
+    "premovement_uniform_reversed",
     "region_id_clash",
     "target_id_clash",
     "window_after_max_time",
@@ -114,6 +120,22 @@ def test_window_ending_after_max_time_is_accepted():
     validate(data)
 
 
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf")])
+def test_non_finite_numbers_are_rejected(value):
+    data = read_valid("waiting_corridor")
+    data["exits"]["main"]["areas"][0]["boundary"][1][0] = value
+    assert _rejected(data).path == "exits.main.areas[0].boundary[1]"
+    data = read_valid("waiting_corridor")
+    data["model"]["parameters"] = {"strength_neighbor_repulsion": value}
+    assert _rejected(data).path == "model.parameters.strength_neighbor_repulsion"
+
+
+def test_largest_seed_is_accepted():
+    data = read_valid("waiting_corridor")
+    data["simulation"]["seed"] = 2**31 - 1
+    validate(data)
+
+
 def test_connectors_are_addressed_by_id():
     data = read_valid("staircase")
     data["geometry"]["connectors"][1]["to"] = "nowhere"
@@ -183,6 +205,32 @@ def test_premovement_families_are_accepted(family):
     data = read_valid("waiting_corridor")
     data["start_areas"]["hall"]["premovement"] = {"distribution": family, "a": 2.0, "b": 15.0}
     validate(data)
+
+
+PREMOVEMENT_RULES = [
+    ("gamma", 0.0, 15.0, "a"),
+    ("gamma", 2.0, -1.0, "b"),
+    ("weibull", -1.0, 1.2, "a"),
+    ("weibull", 139.0, 0.0, "b"),
+    ("lognormal", 4.6, -0.1, "b"),
+    ("uniform", -1.0, 60.0, "a"),
+]
+
+
+@pytest.mark.parametrize("family,a,b,key", PREMOVEMENT_RULES)
+def test_premovement_parameter_out_of_range_is_rejected(family, a, b, key):
+    data = read_valid("waiting_corridor")
+    data["start_areas"]["hall"]["premovement"] = {"distribution": family, "a": a, "b": b}
+    assert _rejected(data).path == f"start_areas.hall.premovement.{key}"
+    assert not jsonschema.Draft202012Validator(load_schema()).is_valid(data)
+
+
+@pytest.mark.parametrize("family,a,b", [("lognormal", -2.0, 0.5), ("uniform", 0.0, 0.0)])
+def test_premovement_parameters_on_the_boundary_are_accepted(family, a, b):
+    data = read_valid("waiting_corridor")
+    data["start_areas"]["hall"]["premovement"] = {"distribution": family, "a": a, "b": b}
+    validate(data)
+    jsonschema.validate(data, load_schema())
 
 
 def test_schema_and_validator_agree_on_every_fixture():

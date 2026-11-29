@@ -8,11 +8,15 @@ reported by path, for example ``start_areas.office.initial.number``.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from shapely.geometry import Polygon
 
 FORMAT_VERSION = 3
+# numpy's legacy RandomState takes seeds below 2**32; the engine adds
+# offsets below 2**31 to the scenario seed.
+MAX_SEED = 2**31 - 1
 
 MODEL_TYPES = (
     "CollisionFreeSpeedModelTordeux2016",
@@ -25,6 +29,14 @@ MODEL_TYPES = (
 )
 SAMPLED_DISTRIBUTIONS = ("constant", "gaussian")
 PREMOVEMENT_DISTRIBUTIONS = ("gamma", "lognormal", "weibull", "uniform")
+# Range of the pre-movement parameters each family needs; uniform also
+# needs a <= b.
+_PREMOVEMENT_RANGES: dict[str, dict[str, dict[str, float]]] = {
+    "gamma": {"a": {"above": 0}, "b": {"above": 0}},
+    "lognormal": {"b": {"minimum": 0}},
+    "weibull": {"a": {"above": 0}, "b": {"above": 0}},
+    "uniform": {"a": {"minimum": 0}},
+}
 # Top-level keys that only files of the pre-v3 format carry.
 OLD_FORMAT_KEYS = ("distributions", "journeys_v2", "journeys", "checkpoints")
 
@@ -63,7 +75,10 @@ def _fail(path: str, message: str) -> ScenarioFormatError:
 
 
 def _is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
+    """A finite int or float, never a boolean."""
+    return (
+        isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+    )
 
 
 def _is_integer(value: Any) -> bool:
@@ -102,11 +117,13 @@ def _number(
     return value
 
 
-def _integer(value: Any, path: str, minimum: int) -> int:
+def _integer(value: Any, path: str, minimum: int, maximum: int | None = None) -> int:
     if not _is_integer(value):
         raise _fail(path, "must be an integer")
     if value < minimum:
         raise _fail(path, "must be positive" if minimum == 1 else f"must be at least {minimum}")
+    if maximum is not None and value > maximum:
+        raise _fail(path, f"must be at most {maximum}")
     return value
 
 
@@ -203,7 +220,7 @@ def _check_connector(value: Any, path: str) -> None:
 def _check_simulation(value: Any, path: str) -> None:
     sim = _object(value, path)
     _keys(sim, path, ("seed", "dt", "max_time"))
-    _integer(sim["seed"], _join(path, "seed"), 0)
+    _integer(sim["seed"], _join(path, "seed"), 0, MAX_SEED)
     _number(sim["dt"], _join(path, "dt"), above=0)
     _number(sim["max_time"], _join(path, "max_time"), above=0)
 
@@ -340,6 +357,10 @@ def _check_premovement(value: Any, path: str) -> None:
     _distribution_name(pre, path, PREMOVEMENT_DISTRIBUTIONS)
     _number(pre["a"], _join(path, "a"))
     _number(pre["b"], _join(path, "b"))
+    for key, bound in _PREMOVEMENT_RANGES[pre["distribution"]].items():
+        _number(pre[key], _join(path, key), **bound)
+    if pre["distribution"] == "uniform" and pre["a"] > pre["b"]:
+        raise _fail(path, "a, the shortest time, must not exceed b, the longest")
     if pre.get("seed") is not None:
         _integer(pre["seed"], _join(path, "seed"), 0)
 

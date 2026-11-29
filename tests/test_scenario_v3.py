@@ -140,6 +140,30 @@ def test_settings_are_backed_by_the_document(corridor_v3):
         corridor_v3.sim_params["dt"] = 1.0  # type: ignore[index]
 
 
+@pytest.mark.parametrize("value", [-1, 2**31, 1.5, True, "1"])
+def test_seed_setter_rejects_a_seed_the_format_does_not_allow(corridor_v3, value):
+    with pytest.raises(ValueError, match="seed"):
+        corridor_v3.seed = value
+    assert corridor_v3.seed == 1
+
+
+def test_seed_setter_accepts_the_largest_seed(corridor_v3):
+    corridor_v3.seed = 2**31 - 1
+    validate(corridor_v3.raw)
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_setters_reject_non_finite_numbers(corridor_v3, value):
+    with pytest.raises(ValueError):
+        corridor_v3.max_simulation_time = value
+    with pytest.raises(ValueError):
+        corridor_v3.set_model_params(time_gap=value)
+    with pytest.raises(ValueError):
+        corridor_v3.set_agent_params("hall", radius=value)
+    with pytest.raises(ValueError):
+        corridor_v3.set_waypoint_waiting_time("desk", value)
+
+
 def test_set_model_params_writes_the_model_section(corridor_v3):
     corridor_v3.model_type = "CollisionFreeSpeedModelTordeux2016"
     corridor_v3.set_model_params(time_gap=1.2, strength_neighbor_repulsion=3.0)

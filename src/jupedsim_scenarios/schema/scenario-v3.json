@@ -21,7 +21,7 @@
       "additionalProperties": false,
       "required": ["seed", "dt", "max_time"],
       "properties": {
-        "seed": {"type": "integer", "minimum": 0},
+        "seed": {"type": "integer", "minimum": 0, "maximum": 2147483647},
         "dt": {"type": "number", "exclusiveMinimum": 0},
         "max_time": {"type": "number", "exclusiveMinimum": 0}
       }
@@ -127,7 +127,13 @@
         "a": {"type": "number"},
         "b": {"type": "number"},
         "seed": {"type": ["integer", "null"]}
-      }
+      },
+      "allOf": [
+        {"if": {"properties": {"distribution": {"const": "gamma"}}}, "then": {"properties": {"a": {"exclusiveMinimum": 0}, "b": {"exclusiveMinimum": 0}}}},
+        {"if": {"properties": {"distribution": {"const": "lognormal"}}}, "then": {"properties": {"b": {"minimum": 0}}}},
+        {"if": {"properties": {"distribution": {"const": "weibull"}}}, "then": {"properties": {"a": {"exclusiveMinimum": 0}, "b": {"exclusiveMinimum": 0}}}},
+        {"if": {"properties": {"distribution": {"const": "uniform"}}}, "then": {"properties": {"a": {"minimum": 0}}}}
+      ]
     },
     "region": {
       "type": "object",

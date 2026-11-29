@@ -171,8 +171,12 @@ class AgentParameterError(ValueError):
 
 
 def _is_number(value) -> bool:
-    """A real number (numpy scalars included), never a boolean."""
-    return isinstance(value, numbers.Real) and not isinstance(value, (bool, np.bool_))
+    """A finite real number (numpy scalars included), never a boolean."""
+    return (
+        isinstance(value, numbers.Real)
+        and not isinstance(value, (bool, np.bool_))
+        and math.isfinite(value)
+    )
 
 
 def _area_label(key: str, entry: dict) -> str:

@@ -17,6 +17,8 @@ SCHEMA_INVALID = [
     "profile_without_mean",
     "gaussian_without_std",
     "unknown_distribution",
+    "seed_too_large",
+    "premovement_not_positive",
 ]
 
 

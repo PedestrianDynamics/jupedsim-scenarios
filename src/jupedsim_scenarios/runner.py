@@ -29,6 +29,7 @@ import contextvars
 import itertools
 import json
 import logging
+import numbers
 import os
 import pathlib
 import random
@@ -66,7 +67,7 @@ from .engine_input import (
     model_section,
     to_engine_input,
 )
-from .format_v3 import MODEL_TYPES, SAMPLED_DISTRIBUTIONS, _check_arrivals, validate
+from .format_v3 import MAX_SEED, MODEL_TYPES, SAMPLED_DISTRIBUTIONS, _check_arrivals, validate
 from .population import PopulationMixError
 from .simulation_init import (
     _find_nearest_exit,
@@ -211,15 +212,23 @@ def _ensure_positive_int(name: str, value: Any) -> int:
 
 
 def _ensure_positive_number(name: str, value: Any) -> float:
-    if not isinstance(value, (int, float)) or value <= 0:
+    if not _is_number(value) or value <= 0:
         raise ValueError(f"{name} must be a positive number, got {value!r}")
     return float(value)
 
 
 def _ensure_non_negative_number(name: str, value: Any) -> float:
-    if not isinstance(value, (int, float)) or value < 0:
+    if not _is_number(value) or value < 0:
         raise ValueError(f"{name} must be a non-negative number, got {value!r}")
     return float(value)
+
+
+def _ensure_seed(value: Any) -> int:
+    if not isinstance(value, numbers.Integral) or isinstance(value, bool):
+        raise ValueError(f"seed must be an integer from 0 to {MAX_SEED}, got {value!r}")
+    if not 0 <= int(value) <= MAX_SEED:
+        raise ValueError(f"seed must be an integer from 0 to {MAX_SEED}, got {value!r}")
+    return int(value)
 
 
 def _ensure_in_half_open_range(
@@ -228,7 +237,7 @@ def _ensure_in_half_open_range(
     """Validate ``lo < value <= hi``. Used for physical caps (radius, speed)."""
     suffix = f" {unit}" if unit else ""
     if (
-        not isinstance(value, (int, float))
+        not _is_number(value)
         or value <= lo
         or value > hi
     ):
@@ -497,7 +506,7 @@ class Scenario:
 
     @seed.setter
     def seed(self, value: int) -> None:
-        self.raw["simulation"]["seed"] = value
+        self.raw["simulation"]["seed"] = _ensure_seed(value)
 
     @property
     def max_simulation_time(self) -> float:
