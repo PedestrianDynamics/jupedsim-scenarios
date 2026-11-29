@@ -305,3 +305,37 @@ def test_start_area_too_narrow_for_one_agent_stops_the_run():
     data = routed_arrivals([{"start": 0, "end": 5, "number": 5}], boundary=sliver)
     with pytest.raises(ValueError, match="wide enough for one agent"):
         run_scenario(Scenario(raw=data), seed=1)
+
+
+def _failing_add(message: str):
+    import jupedsim as jps
+
+    def add(simulation, position, state):
+        raise jps.SimulationError(message)
+
+    return add
+
+
+def test_arrival_placement_error_other_than_no_room_propagates(monkeypatch):
+    pytest.importorskip("jupedsim")
+    from jupedsim_scenarios import runner
+
+    message = "Model constraint violation: radius 9 not in allowed range, radius needs to be in (0,2]"
+    monkeypatch.setattr(runner, "add_steered_agent", _failing_add(message))
+    with pytest.raises(Exception, match="not in allowed range"):
+        run_scenario(Scenario(raw=read_valid("two_windows")), seed=1)
+
+
+def test_arrival_without_room_waits(monkeypatch):
+    pytest.importorskip("jupedsim")
+    from jupedsim_scenarios import runner
+
+    message = "Model constraint violation: Agent (1, 1) too close to agent (1, 1.1): distance 0.1"
+    monkeypatch.setattr(runner, "add_steered_agent", _failing_add(message))
+    data = read_valid("two_windows")
+    data["simulation"]["max_time"] = 2.0
+    data["start_areas"]["source"]["arrivals"] = [{"start": 0, "end": 5, "number": 5}]
+    result = run_scenario(Scenario(raw=data), seed=1)
+    result.cleanup()
+    assert result.total_agents == 0
+    assert result.arrivals_not_created == 5

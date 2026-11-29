@@ -1884,10 +1884,17 @@ def _try_spawn_one_flow_agent(
                     )
 
             return True
-        except Exception:
+        except jps.SimulationError as exc:
+            if not _is_no_room(exc):
+                raise
             continue
 
     return False
+
+
+def _is_no_room(error: Exception) -> bool:
+    """JuPedSim rejected a placement because an agent or a wall is too close."""
+    return "too close to" in str(error)
 
 
 def _apply_premovement(

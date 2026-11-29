@@ -759,6 +759,17 @@ def _initial_sample_seed(seed: int, area_key: str) -> int:
     return seed + zlib.crc32(f"{area_key}:initial".encode()) % (2**31)
 
 
+def _initial_premovement_seed(seed: int, area_key: str, *, first: bool) -> int:
+    """Pre-movement seed of an area's initial agents when the file gives none.
+
+    The first such area keeps ``seed + 1000``, the stream a single area has
+    always drawn; every other area draws its own stream.
+    """
+    if first:
+        return seed + 1000
+    return seed + zlib.crc32(f"{area_key}:premovement".encode()) % (2**31)
+
+
 def _initial_spawn_params(params: dict) -> dict | None:
     """Params placing a flow area's initial population at time zero, if any."""
     initial = int(params.get("initial_number", 0) or 0)
@@ -2352,6 +2363,7 @@ def _add_agents(
     # Initialize premovement tracking
     premovement_times = {}
     has_premovement = False
+    scenario_seed_premovement_used = False
 
     # Handle immediate spawning distributions (existing logic)
     for dist_key, spawn_data in immediate_spawn_distributions.items():
@@ -2387,7 +2399,10 @@ def _add_agents(
 
                 # Use distribution-specific seed or global seed
                 if premovement_seed is None:
-                    premovement_seed = seed + 1000
+                    premovement_seed = _initial_premovement_seed(
+                        seed, dist_key, first=not scenario_seed_premovement_used
+                    )
+                    scenario_seed_premovement_used = True
 
                 logger.info(
                     f"Generating premovement times for {dist_key}: {dist_type} with params a={param_a}, b={param_b}, seed={premovement_seed}"

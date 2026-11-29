@@ -94,3 +94,46 @@ def test_agents_stay_put_until_their_premovement_time():
             assert first_frame / result.frame_rate >= 10.0
     finally:
         result.cleanup()
+
+
+def _two_areas_with_premovement(routed: bool) -> Scenario:
+    data = read_valid("waiting_corridor")
+    hall = data["start_areas"]["hall"]
+    hall["initial"] = {"number": 5}
+    hall["premovement"] = {"distribution": "gamma", "a": 2.0, "b": 15.0}
+    lobby = copy.deepcopy(hall)
+    lobby["boundary"] = [[1, 1], [4, 1], [4, 4], [1, 4]]
+    hall["boundary"] = [[5, 1], [8, 1], [8, 4], [5, 4]]
+    data["start_areas"]["lobby"] = lobby
+    if not routed:
+        data.pop("routes")
+        data.pop("waypoints")
+        for area in data["start_areas"].values():
+            area.pop("routes")
+    return Scenario(raw=data)
+
+
+def _premovement_per_area(scenario: Scenario) -> tuple[list[float], list[float]]:
+    from jupedsim_scenarios import ScenarioRunner
+
+    with ScenarioRunner(scenario, seed=1) as runner:
+        times = runner._premovement_times
+        ordered = [times[i]["premovement_time"] for i in sorted(times)]
+    return ordered[:5], ordered[5:]
+
+
+@pytest.mark.parametrize("routed", [True, False], ids=["routed", "unrouted"])
+def test_two_start_areas_draw_their_own_premovement_times(routed):
+    pytest.importorskip("jupedsim")
+    first, second = _premovement_per_area(_two_areas_with_premovement(routed))
+    assert len(first) == len(second) == 5
+    assert sorted(first) != sorted(second)
+
+
+def test_first_area_keeps_the_premovement_stream_of_a_single_area():
+    pytest.importorskip("jupedsim")
+    single = _two_areas_with_premovement(routed=True)
+    single.raw["start_areas"].pop("lobby")
+    alone, _ = _premovement_per_area(single)
+    first, _ = _premovement_per_area(_two_areas_with_premovement(routed=True))
+    assert first == alone
