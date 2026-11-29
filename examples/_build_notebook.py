@@ -86,7 +86,7 @@ print(f"type:               {type(result).__name__}")
 print(f"evacuation_time:    {result.evacuation_time:.2f} s")
 print(f"agents_evacuated:   {result.agents_evacuated} / {result.total_agents}")
 print(f"frame_rate:         {result.frame_rate} fps")
-print(f"sqlite trajectory:  {result.sqlite_file}")
+print(f"trajectory file:    {result.trajectory_file}")
 print()
 print("metrics dict keys:", sorted(result.metrics.keys()))
 """)
@@ -96,14 +96,14 @@ print("metrics dict keys:", sorted(result.metrics.keys()))
 md("""
 ## Step 2 — Visualize with pedpy
 
-`result.sqlite_file` is a standard JuPedSim trajectory database, so it
-plugs straight into pedpy's loaders and plotters.
+`result.trajectory_dataframe()` returns the trajectory in the column
+layout pedpy expects, so it plugs straight into pedpy's plotters.
 """)
 
 code("""
-from pedpy import load_trajectory_from_jupedsim_sqlite, WalkableArea, plot_trajectories
+from pedpy import TrajectoryData, WalkableArea, plot_trajectories
 
-traj = load_trajectory_from_jupedsim_sqlite(trajectory_file=Path(result.sqlite_file))
+traj = TrajectoryData(data=result.trajectory_dataframe(), frame_rate=result.frame_rate)
 walkable = WalkableArea(result.walkable_polygon)
 
 fig, ax = plt.subplots(figsize=(9, 4))
@@ -114,7 +114,7 @@ ax.set_aspect("equal")
 plt.tight_layout()
 plt.show()
 
-result.cleanup()   # delete the temp sqlite now that we're done with it
+result.cleanup()   # delete the temp file now that we're done with it
 """)
 
 
@@ -209,7 +209,9 @@ code("""
 fig, axes = plt.subplots(1, len(MODELS), figsize=(15, 4), sharey=True)
 for ax, model in zip(axes, MODELS):
     trial = next(t for t in sweep_m.trials if t.axis_values["model"] == model)
-    traj = load_trajectory_from_jupedsim_sqlite(trajectory_file=Path(trial.result.sqlite_file))
+    traj = TrajectoryData(
+        data=trial.result.trajectory_dataframe(), frame_rate=trial.result.frame_rate
+    )
     walkable = WalkableArea(trial.result.walkable_polygon)
     plot_trajectories(traj=traj, walkable_area=walkable, axes=ax)
     ax.set_title(f"{model.replace('Model', '')}\\n"
@@ -342,7 +344,7 @@ md("""
 - Pick any `Scenario.set_*` mutator and add it as a sweep axis.
 - For studies whose **geometry** depends on the parameter, use
   `run_sweep_from_factory` (as in step 5).
-- Trial results expose `result.sqlite_file` and
+- Trial results expose `result.trajectory_file` and
   `result.trajectory_dataframe()` — both feed directly into pedpy for
   density, flow, Voronoi, and fundamental-diagram analysis.
 - For long sweeps, persist `sweep.to_dataframe()` to CSV/parquet

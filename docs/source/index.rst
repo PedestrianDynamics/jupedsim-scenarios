@@ -64,7 +64,7 @@ packaged as a zip — and gives you:
   sweeps for studies where the geometry itself depends on the trial
   parameters.
 - :py:func:`~jupedsim_scenarios.run_local` — a plain seed sweep: writes
-  ``scenario.json``, ``sweep.json`` and the trial sqlites into one
+  ``scenario.json``, ``sweep.json`` and the trial trajectory files into one
   directory.
 
 Analysis is not part of the library. See
@@ -89,7 +89,7 @@ Quick start
 
     print(result.evacuation_time)        # seconds
     print(result.agents_evacuated, "/", result.total_agents)
-    print(result.sqlite_file)            # the trajectory, as written by JuPedSim
+    print(result.trajectory_file)        # the HDF5 trajectory, as written by JuPedSim
     result.cleanup()
 
 ``result.trajectory_dataframe()`` returns the trajectory as a pandas
@@ -110,7 +110,7 @@ Where to next
 =============
 
 - :doc:`concepts` — the object model: ``Scenario`` (mutable),
-  ``ScenarioResult`` (owns a temp sqlite), ``SweepResult``
+  ``ScenarioResult`` (owns a temp trajectory file), ``SweepResult``
   (savable artifact).
 - :doc:`choosing_an_entrypoint` — decision table mapping goals to
   API calls.

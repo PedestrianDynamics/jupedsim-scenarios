@@ -9,8 +9,8 @@ nbconvert~=7.16
 
 # Runtime deps required to execute the tutorial notebook at build time.
 jupedsim-scenarios
-# Cap pedpy to the 1.5 line: 1.5.0 made the jupedsim-sqlite loaders
-# keyword-only, and an unpinned upgrade silently broke the tagged docs build.
+# Cap pedpy to the 1.5 line: an unpinned upgrade silently broke a tagged
+# docs build before.
 pedpy~=1.5
 shapely
 numpy
