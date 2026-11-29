@@ -53,6 +53,8 @@ def _old_inputs() -> list[str]:
 
 
 OLD_INPUTS = _old_inputs()
+# Old inputs whose v3 document to_engine_input rejects as needing plan B.
+PLAN_B_INPUTS: set[str] = set()
 
 
 def read_old(name: str) -> tuple[dict, str]:
@@ -209,8 +211,9 @@ def test_converted_files_validate(name):
         to_engine_input(v3)
     except ScenarioFormatError as exc:
         assert "plan B" in str(exc), str(exc)
-        print(f"{name}: plan B: {exc}")
-    print(f"{name}: {len(notes)} notes")
+        assert name in PLAN_B_INPUTS, f"{name} needs plan B: {exc}"
+    else:
+        assert name not in PLAN_B_INPUTS
 
 
 # --- what the old file says survives the translation ------------------------
@@ -398,9 +401,51 @@ def test_implied_route_with_sampled_draws_is_noted_as_a_different_run():
     assert any(note.startswith("routes:") and "differ from the old run" in note for note in notes)
 
 
+def test_implied_route_with_a_mix_of_constant_profiles_is_noted_as_a_different_run():
+    old, wkt = read_old("waiting-stage-corridor")
+    old["population_profiles"] = {
+        "small": {
+            "radius": {"distribution": "constant", "mean": 0.15},
+            "desired_speed": {"distribution": "constant", "mean": 1.2},
+        },
+        "large": {
+            "radius": {"distribution": "constant", "mean": 0.2},
+            "desired_speed": {"distribution": "constant", "mean": 1.2},
+        },
+    }
+    mix = [{"profile": "small", "share": 50}, {"profile": "large", "share": 50}]
+    old["distributions"]["jps-distributions_0"]["parameters"]["population_mix"] = mix
+    _, notes = convert(old, wkt)
+    assert any(note.startswith("routes:") and "differ from the old run" in note for note in notes)
+
+
 def test_implied_route_with_one_constant_area_keeps_the_run():
     _, notes = convert(*read_old("waiting-stage-corridor"))
     assert not any("differ from the old run" in note for note in notes)
+
+
+def test_dropped_obstacles_and_transitions_are_noted():
+    old = old_scenario()
+    old["obstacles"] = {"jps-obstacles_0": {"height": 3}}
+    old["transitions"] = [{"from": "jps-distributions_0", "to": "jps-exits_0"}]
+    _, notes = convert(old, WALKABLE)
+    assert any(note.startswith("obstacles:") for note in notes)
+    assert any(note.startswith("transitions:") for note in notes)
+
+
+def test_directory_with_two_json_files_is_rejected(tmp_path):
+    for name in ("a.json", "b.json"):
+        (tmp_path / name).write_text("{}")
+    (tmp_path / "geometry.wkt").write_text(WALKABLE)
+    with pytest.raises(ValueError, match=r"expected exactly one \.json file, found 2"):
+        script.read_old_file(tmp_path)
+
+
+def test_unknown_model_type_is_rejected():
+    old = old_scenario()
+    old["config"]["simulation_settings"]["simulationParams"]["model_type"] = "TeleportModel"
+    with pytest.raises(ValueError, match="unknown model type 'TeleportModel'"):
+        convert(old, WALKABLE)
 
 
 def test_command_line_writes_the_file_and_prints_notes(tmp_path, capsys):
@@ -417,13 +462,12 @@ import json, sys
 from jupedsim_scenarios import Scenario, run_scenario
 from jupedsim_scenarios.engine_input import to_engine_input
 
-document, seed, dt, out = sys.argv[1:5]
+document, out = sys.argv[1:3]
 engine, wkt = to_engine_input(json.loads(open(document).read()))
 params = dict(engine["config"]["simulation_settings"]["simulationParams"])
 scenario = Scenario(raw=engine, walkable_area_wkt=wkt, model_type=params["model_type"],
                     seed=engine["config"]["simulation_settings"]["baseSeed"], sim_params=params)
-result = run_scenario(scenario, seed=int(seed), dt=float(dt) if dt else None,
-                      every_nth_frame=10, output_path=out)
+result = run_scenario(scenario, every_nth_frame=10, output_path=out)
 if not result.success:
     sys.exit(f"simulation failed: {result.metrics.get('message', 'unknown')}")
 print(json.dumps({"evacuation_time": result.evacuation_time, "agents": result.total_agents}))
@@ -436,29 +480,27 @@ from hash_trajectory import hash_trajectory  # noqa: E402
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
 def test_converted_golden_fixture_reproduces_its_run(name, tmp_path):
-    """Each run is a fresh process, as in test_golden_run."""
+    """Each run is a fresh process, as in test_golden_run.
+
+    The run takes seed and dt from the converted document, so a wrong value
+    from the converter fails here.
+    """
     pytest.importorskip("jupedsim")
     expected = EXPECTED[name]
-    v3, _ = convert(*script.read_old_file(GOLDEN / "fixtures" / name))
+    old, wkt = script.read_old_file(GOLDEN / "fixtures" / name)
+    v3, _ = convert(old, wkt)
+    assert v3["simulation"]["seed"] == expected["seed"]
+    assert v3["simulation"]["dt"] == expected["dt"]
     document = tmp_path / "scenario.json"
     document.write_text(json.dumps(v3))
     out = tmp_path / f"{name}.h5"
-    dt = expected.get("dt")
-    cmd = [
-        sys.executable,
-        "-c",
-        _RUN,
-        str(document),
-        str(expected["seed"]),
-        "" if dt is None else str(dt),
-        str(out),
-    ]
+    cmd = [sys.executable, "-c", _RUN, str(document), str(out)]
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
     summary = json.loads(proc.stdout.strip().splitlines()[-1])
-    matches = hash_trajectory(out) == expected["hash"]
-    if expected.get("xfail") and not matches:
-        pytest.xfail(expected["xfail"])
+    assert summary["agents"] == sum(
+        d["parameters"]["number"] for d in old["distributions"].values()
+    )
     assert hash_trajectory(out) == expected["hash"]
     assert summary["evacuation_time"] == pytest.approx(expected["time_to_all_arrived"], abs=1e-6)
 

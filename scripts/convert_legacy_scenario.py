@@ -32,6 +32,7 @@ from shapely.ops import unary_union
 
 from jupedsim_scenarios.agent_parameters import OVERRIDES_KEY, PER_AGENT_FIELDS
 from jupedsim_scenarios.engine_input import _MODEL_LEVEL_KEYS, ENGINE_MODEL_NAMES, engine_ids
+from jupedsim_scenarios.population import GROUPS_KEY, resolve_groups
 from jupedsim_scenarios.premovement import _PRESETS
 from jupedsim_scenarios.simulation_init import (
     _checkpoint_carries_behavior,
@@ -41,6 +42,7 @@ from jupedsim_scenarios.simulation_init import (
     _flow_windows,
     _get_distribution_mode_and_count,
     _get_distribution_percentage,
+    _get_max_agent_radius,
     _normalize_bool,
     _normalize_checkpoint_mode,
     _normalize_speed_factor,
@@ -89,16 +91,25 @@ def read_old_file(path: str | pathlib.Path) -> tuple[dict, str]:
     """The old dictionary and walkable WKT of a directory, zip or self-contained JSON."""
     path = pathlib.Path(path)
     if path.is_dir():
-        (json_path,) = sorted(path.glob("*.json"))
-        (wkt_path,) = sorted(path.glob("*.wkt"))
-        return json.loads(json_path.read_text()), wkt_path.read_text().strip()
+        json_path = _only(path, sorted(p.name for p in path.glob("*.json")), ".json")
+        wkt_path = _only(path, sorted(p.name for p in path.glob("*.wkt")), ".wkt")
+        return json.loads((path / json_path).read_text()), (path / wkt_path).read_text().strip()
     if path.suffix == ".json":
         data = json.loads(path.read_text())
+        if not data.get("walkable_area_wkt"):
+            raise ValueError(f"{path}: the JSON file embeds no walkable_area_wkt")
         return data, data["walkable_area_wkt"].strip()
     with zipfile.ZipFile(path) as archive:
-        (json_name,) = [n for n in archive.namelist() if n.endswith(".json")]
-        (wkt_name,) = [n for n in archive.namelist() if n.endswith(".wkt")]
+        names = archive.namelist()
+        json_name = _only(path, [n for n in names if n.endswith(".json")], ".json")
+        wkt_name = _only(path, [n for n in names if n.endswith(".wkt")], ".wkt")
         return json.loads(archive.read(json_name)), archive.read(wkt_name).decode().strip()
+
+
+def _only(path: pathlib.Path, names: list[str], suffix: str) -> str:
+    if len(names) != 1:
+        raise ValueError(f"{path}: expected exactly one {suffix} file, found {len(names)}: {names}")
+    return names[0]
 
 
 def _params(entry: dict) -> dict:
@@ -176,7 +187,10 @@ def _simulation(ctx: _Context) -> dict:
 
 def _model(ctx: _Context) -> dict:
     if ctx.engine_type not in V3_MODEL_NAMES:
-        raise ValueError(f"unknown model type {ctx.engine_type!r}")
+        raise ValueError(
+            f"unknown model type {ctx.engine_type!r}; the old format knows "
+            f"{', '.join(V3_MODEL_NAMES)}"
+        )
     params = ctx.sim_params
     agent_defaults = {}
     for field, (keys, _) in PER_AGENT_FIELDS.get(ctx.engine_type, {}).items():
@@ -398,13 +412,12 @@ def _area_mix(ctx: _Context, key: str, params: dict, profiles: dict) -> list[dic
     return [{"profile": item["profile"], "share": item["share"]} for item in mix]
 
 
-def _max_radius(profiles: dict, mix: list[dict]) -> float:
-    radii = []
-    for item in mix:
-        spec = profiles[item["profile"]]["radius"]
-        gaussian = spec["distribution"] == "gaussian" and spec.get("std")
-        radii.append(max(0.1, min(1.0, spec["mean"])) if gaussian else spec["mean"])
-    return max(radii)
+def _max_radius(ctx: _Context, params: dict, profiles: dict, mix: list[dict]) -> float:
+    """The placement radius the old run used, from the engine's own rule."""
+    if not params.get("population_mix"):
+        return _get_max_agent_radius({"radius": profiles[mix[0]["profile"]]["radius"]["mean"]})
+    groups = resolve_groups(params["population_mix"], ctx.old.get("population_profiles") or {})
+    return _get_max_agent_radius({GROUPS_KEY: groups})
 
 
 # --- start areas -----------------------------------------------------------
@@ -469,7 +482,11 @@ def _start_area(ctx: _Context, key: str, entry: dict, profiles: dict) -> dict | 
         return None
     mix = _area_mix(ctx, key, params, profiles)
     count = _count(
-        ctx, key, params, _spawn_area(ctx, entry["coordinates"]), _max_radius(profiles, mix)
+        ctx,
+        key,
+        params,
+        _spawn_area(ctx, entry["coordinates"]),
+        _max_radius(ctx, params, profiles, mix),
     )
     if count <= 0:
         ctx.note(f"{key}: has no agents; dropped")
@@ -566,13 +583,14 @@ def _draws_change(areas: dict, profiles: dict) -> bool:
     """Whether the routed path places or samples differently from the old fallback path.
 
     The fallback path seeds by area index, the routed path by area id; the two
-    agree only for one start area with constant profiles and no arrivals.
+    agree only for one start area with one constant profile and no arrivals.
     """
     if len(areas) > 1:
         return True
     area = next(iter(areas.values()))
     specs = [spec for item in area["profiles"] for spec in profiles[item["profile"]].values()]
-    return "arrivals" in area or any(spec["distribution"] != "constant" for spec in specs)
+    sampled = any(spec["distribution"] != "constant" for spec in specs)
+    return "arrivals" in area or len(area["profiles"]) > 1 or sampled
 
 
 def _implied_routes(
@@ -604,6 +622,10 @@ def _implied_routes(
 def _routes(ctx: _Context, areas: dict, exits: dict, waypoints: dict, profiles: dict) -> dict:
     if ctx.old.get("journeys"):
         ctx.note("journeys: the old stage lists had no effect at run time and are not carried over")
+    if ctx.old.get("transitions"):
+        ctx.note(
+            "transitions: the old transitions had no effect at run time and are not carried over"
+        )
     if ctx.complete:
         routes = _journey_routes(ctx, set(exits) | set(waypoints))
         _assign_journey_weights(ctx, areas, routes)
@@ -618,6 +640,10 @@ def _routes(ctx: _Context, areas: dict, exits: dict, waypoints: dict, profiles: 
 
 
 def _editor(ctx: _Context) -> dict:
+    if ctx.old.get("obstacles"):
+        ctx.note(
+            "obstacles: not carried over; their outlines are already holes of the walkable area"
+        )
     ui_state = ctx.old.get("config", {}).get("ui_state")
     if ui_state:
         ctx.editor["ui_state"] = ui_state
@@ -664,7 +690,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("input", help="old scenario: directory, zip or self-contained JSON")
     parser.add_argument("output", help="v3 scenario.json to write")
     args = parser.parse_args(argv)
-    v3, notes = convert(*read_old_file(args.input))
+    old, walkable_wkt = read_old_file(args.input)
+    try:
+        v3, notes = convert(old, walkable_wkt)
+    except ValueError as exc:
+        raise SystemExit(f"{args.input}: {exc}") from exc
     pathlib.Path(args.output).write_text(json.dumps(v3, indent=2) + "\n", encoding="utf-8")
     for note in notes:
         print(note)
