@@ -2256,101 +2256,96 @@ def _add_agents(
         if dist_mode == "by_number" and requested_n_agents <= 0:
             continue
 
-        try:
-            polygon_obj = Polygon(polygon)
-            dist_area = shapely.intersection(polygon_obj, walkable_area.polygon)
+        polygon_obj = Polygon(polygon)
+        dist_area = shapely.intersection(polygon_obj, walkable_area.polygon)
 
-            if dist_area.is_empty:
-                logger.warning(f"Distribution {dist_key} is outside walkable area")
+        if dist_area.is_empty:
+            logger.warning(f"Distribution {dist_key} is outside walkable area")
+            continue
+
+        # dist_key already matches journey mapping keys (e.g. jps-distributions_0).
+        distribution_journeys = journeys_per_distribution.get(dist_key, [])
+        logger.debug(
+            f"dist_key = '{dist_key}', found {len(distribution_journeys)} distribution_journeys"
+        )
+        if use_flow_spawning:
+            has_flow_spawning = True
+
+            max_radius = _get_max_agent_radius(params)
+            max_capacity = _estimate_max_capacity(dist_area, max_radius)
+
+            # Flow spawning: agents spawn over time so the full requested
+            # count is valid even if it exceeds simultaneous capacity.
+            if dist_mode == "by_number":
+                n_agents = requested_n_agents
+            else:  # by_percentage
+                percentage = _get_distribution_percentage(params)
+                n_agents = max(1, int(max_capacity * percentage / 100))
+
+            if n_agents <= 0:
+                logger.warning(f"No agents fit in distribution {dist_key}")
                 continue
 
-            # dist_key already matches journey mapping keys (e.g. jps-distributions_0).
-            distribution_journeys = journeys_per_distribution.get(dist_key, [])
-            logger.debug(
-                f"dist_key = '{dist_key}', found {len(distribution_journeys)} distribution_journeys"
+            arrivals = _flow_arrivals(
+                dist_key, params, n_agents, simulation.delta_time(), seed
             )
-            if use_flow_spawning:
-                has_flow_spawning = True
+            n_agents = len(arrivals["arrival_times"])
+            flow_start_time = arrivals["start_time"]
+            flow_end_time = arrivals["end_time"]
+            flow_duration = flow_end_time - flow_start_time
 
-                max_radius = _get_max_agent_radius(params)
-                max_capacity = _estimate_max_capacity(dist_area, max_radius)
+            params["number"] = n_agents
 
-                # Flow spawning: agents spawn over time so the full requested
-                # count is valid even if it exceeds simultaneous capacity.
-                if dist_mode == "by_number":
-                    n_agents = requested_n_agents
-                else:  # by_percentage
-                    percentage = _get_distribution_percentage(params)
-                    n_agents = max(1, int(max_capacity * percentage / 100))
+            frequency = flow_duration / n_agents  # seconds between spawns
+            agents_per_spawn = 1  # spawn 1 agent at a time for smooth flow
 
-                if n_agents <= 0:
-                    logger.warning(f"No agents fit in distribution {dist_key}")
-                    continue
+            spawning_freqs_and_numbers.append([frequency, agents_per_spawn])
+            num_agents_per_source.append(n_agents)
 
-                arrivals = _flow_arrivals(
-                    dist_key, params, n_agents, simulation.delta_time(), seed
-                )
-                n_agents = len(arrivals["arrival_times"])
-                flow_start_time = arrivals["start_time"]
-                flow_end_time = arrivals["end_time"]
-                flow_duration = flow_end_time - flow_start_time
+            # Why: jps.distribute_* circle-disjointness contract.
+            positions = _distribute_positions_until_filled(
+                spawn_area=dist_area,
+                distance_to_agents=2 * max_radius,
+                distance_to_polygon=max_radius,
+                seed=seed + zlib.crc32(dist_key.encode()),
+            )
+            starting_pos_per_source.append(positions)
 
-                params["number"] = n_agents
-
-                frequency = flow_duration / n_agents  # seconds between spawns
-                agents_per_spawn = 1  # spawn 1 agent at a time for smooth flow
-
-                spawning_freqs_and_numbers.append([frequency, agents_per_spawn])
-                num_agents_per_source.append(n_agents)
-
-                # Why: jps.distribute_* circle-disjointness contract.
-                positions = _distribute_positions_until_filled(
-                    spawn_area=dist_area,
-                    distance_to_agents=2 * max_radius,
-                    distance_to_polygon=max_radius,
-                    seed=seed + zlib.crc32(dist_key.encode()),
-                )
-                starting_pos_per_source.append(positions)
-
-                # Store distribution info for flow spawning
-                flow_distributions.append(
-                    {
-                        "dist_key": dist_key,
-                        "source_id": len(flow_distributions),
-                        "params": params,
-                        "start_time": flow_start_time,
-                        "end_time": flow_end_time,
-                        "arrival_times": arrivals["arrival_times"],
-                        "arrival_strict": arrivals["arrival_strict"],
-                        "arrival_premovement": arrivals["arrival_premovement"],
-                        "journey_info": distribution_journeys,
-                    }
-                )
-                initial_params = _initial_spawn_params(params)
-                if initial_params is not None:
-                    immediate_spawn_distributions[dist_key] = {
-                        "polygon": polygon,
-                        "params": initial_params,
-                        "area": dist_area,
-                        "distribution_journeys": distribution_journeys,
-                        "sample_seed": _initial_sample_seed(seed, dist_key),
-                    }
-
-                logger.info(
-                    f"Flow spawning: {dist_key} - {n_agents} agents over {flow_duration}s (freq: {frequency:.2f}s, rate: {1 / frequency:.2f} agents/s)"
-                )
-            else:
-                # Store for immediate spawning
+            # Store distribution info for flow spawning
+            flow_distributions.append(
+                {
+                    "dist_key": dist_key,
+                    "source_id": len(flow_distributions),
+                    "params": params,
+                    "start_time": flow_start_time,
+                    "end_time": flow_end_time,
+                    "arrival_times": arrivals["arrival_times"],
+                    "arrival_strict": arrivals["arrival_strict"],
+                    "arrival_premovement": arrivals["arrival_premovement"],
+                    "journey_info": distribution_journeys,
+                }
+            )
+            initial_params = _initial_spawn_params(params)
+            if initial_params is not None:
                 immediate_spawn_distributions[dist_key] = {
                     "polygon": polygon,
-                    "params": params,
+                    "params": initial_params,
                     "area": dist_area,
                     "distribution_journeys": distribution_journeys,
+                    "sample_seed": _initial_sample_seed(seed, dist_key),
                 }
 
-        except Exception as e:
-            logger.warning(f"Error processing distribution {dist_key}: {e}")
-            continue
+            logger.info(
+                f"Flow spawning: {dist_key} - {n_agents} agents over {flow_duration}s (freq: {frequency:.2f}s, rate: {1 / frequency:.2f} agents/s)"
+            )
+        else:
+            # Store for immediate spawning
+            immediate_spawn_distributions[dist_key] = {
+                "polygon": polygon,
+                "params": params,
+                "area": dist_area,
+                "distribution_journeys": distribution_journeys,
+            }
 
     agent_counter_per_source = [0] * len(flow_distributions)
 

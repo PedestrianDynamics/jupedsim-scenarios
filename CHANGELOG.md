@@ -184,6 +184,10 @@ earlier format are no longer loaded.
 - A window is no longer rejected at set-up for its arrival rate unless it
   is strict. A strict window whose arrivals are due more often than once
   per time step is rejected.
+- A set-up error of a start area that has routes stops the run. Before,
+  the error was logged as a warning and the run went on without that
+  start area's agents, for example for a strict window that is too dense
+  or a start area too narrow for one agent.
 
 ## [0.11.0] — 2026-11-07
 

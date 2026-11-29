@@ -261,3 +261,29 @@ def test_arrivals_wait_their_premovement_from_creation():
     # second run in this process may move one step apart; the pre-movement
     # times drawn for the same seed must be identical.
     assert first_moves(data, until=82)[1] == waits
+
+
+def routed_arrivals(arrivals: list[dict], boundary: list | None = None) -> dict:
+    """waiting_corridor (a start area with a route) with arrivals only."""
+    data = read_valid("waiting_corridor")
+    area = data["start_areas"]["hall"]
+    area.pop("initial")
+    area["arrivals"] = arrivals
+    if boundary is not None:
+        area["boundary"] = boundary
+    return data
+
+
+def test_strict_window_below_one_step_spacing_is_rejected_on_a_route():
+    pytest.importorskip("jupedsim")
+    data = routed_arrivals([{"start": 0, "end": 0.005, "number": 5, "strict": True}])
+    with pytest.raises(ValueError, match=r"'hall': strict window .* below the time step"):
+        run_scenario(Scenario(raw=data), seed=1)
+
+
+def test_start_area_too_narrow_for_one_agent_stops_the_run():
+    pytest.importorskip("jupedsim")
+    sliver = [[1, 1], [4, 1], [4, 1.1], [1, 1.1]]
+    data = routed_arrivals([{"start": 0, "end": 5, "number": 5}], boundary=sliver)
+    with pytest.raises(ValueError, match="wide enough for one agent"):
+        run_scenario(Scenario(raw=data), seed=1)
