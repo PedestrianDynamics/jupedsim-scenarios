@@ -1034,7 +1034,7 @@ class Scenario:
         area_id = self._resolve_start_area_id(start_area_id)
         if not isinstance(windows, list) or not windows:
             raise ValueError("windows must be a non-empty list of arrival windows")
-        _check_arrivals(windows, f"start_areas.{area_id}.arrivals")
+        _check_arrivals(windows, f"start_areas.{area_id}.arrivals", self.max_simulation_time)
         ordered = sorted(copy.deepcopy(windows), key=lambda w: (w["start"], w["end"]))
         self.start_areas[area_id]["arrivals"] = ordered
 
@@ -1342,6 +1342,11 @@ class ScenarioResult:
     @property
     def agents_remaining(self) -> int:
         return self.metrics.get("agents_remaining", 0)
+
+    @property
+    def arrivals_not_created(self) -> int:
+        """Declared arrivals the run did not create before it ended."""
+        return self.metrics.get("arrivals_not_created", 0)
 
     @property
     def frame_rate(self) -> float:
@@ -2345,11 +2350,13 @@ class ScenarioRunner:
         evacuation_time = float(self._simulation.elapsed_time())
         remaining = int(self._simulation.agent_count())
         total_agents = self._initial_agent_count
+        not_created = 0
         if self._has_flow_spawning:
             total_agents += sum(self._agent_counter_per_source)
+            not_created = sum(self._num_agents_per_source) - sum(self._agent_counter_per_source)
         max_time = self._max_time
 
-        all_evacuated = remaining == 0
+        all_evacuated = remaining == 0 and not_created == 0
         timed_out = evacuation_time >= max_time and not all_evacuated
         if all_evacuated:
             status = "completed"
@@ -2357,6 +2364,8 @@ class ScenarioRunner:
         elif timed_out:
             status = "timeout"
             message = "Simulation reached max_simulation_time with remaining agents."
+            if not_created:
+                message += f" {not_created} declared arrival(s) were not created."
         else:
             status = "incomplete"
             message = (
@@ -2374,6 +2383,7 @@ class ScenarioRunner:
             "total_agents": total_agents,
             "agents_evacuated": total_agents - remaining,
             "agents_remaining": remaining,
+            "arrivals_not_created": not_created,
             "all_evacuated": all_evacuated,
             "frame_rate": frame_rate,
             "dt": dt,

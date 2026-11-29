@@ -22,6 +22,7 @@ EXPECTED_PATH = {
     "window_reversed": "start_areas.hall.arrivals[0]",
     "window_zero": "start_areas.hall.arrivals[0].number",
     "windows_overlap": "start_areas.hall.arrivals[1]",
+    "window_after_max_time": "start_areas.hall.arrivals[1]",
 }
 
 # Rejected by the validator only: the schema cannot express them.
@@ -31,6 +32,7 @@ CROSS_REFERENCE_ONLY = {
     "dangling_route_target",
     "region_id_clash",
     "target_id_clash",
+    "window_after_max_time",
     "window_reversed",
     "windows_overlap",
 }
@@ -89,6 +91,20 @@ def test_touching_windows_are_accepted():
     data = read_valid("two_windows")
     windows = data["start_areas"]["source"]["arrivals"]
     windows[1]["start"] = windows[0]["end"]
+    validate(data)
+
+
+def test_window_starting_at_max_time_is_rejected():
+    data = read_valid("two_windows")
+    data["simulation"]["max_time"] = 65.0
+    error = _rejected(data)
+    assert error.path == "start_areas.source.arrivals[1]"
+    assert "max_time" in str(error)
+
+
+def test_window_ending_after_max_time_is_accepted():
+    data = read_valid("two_windows")
+    data["simulation"]["max_time"] = 66.0
     validate(data)
 
 

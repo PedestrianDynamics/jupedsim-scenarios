@@ -318,13 +318,15 @@ def _check_window(value: Any, path: str) -> None:
         raise _fail(path, "end must be greater than start")
 
 
-def _check_arrivals(value: Any, path: str) -> None:
+def _check_arrivals(value: Any, path: str, max_time: float) -> None:
     windows = _array(value, path)
     for i, window in enumerate(windows):
         _check_window(window, f"{path}[{i}]")
         for j in range(i):
             if _overlap(windows[j], window):
                 raise _fail(f"{path}[{i}]", f"overlaps window [{j}]")
+        if window["start"] >= max_time:
+            raise _fail(f"{path}[{i}]", f"starts at or after simulation.max_time ({max_time})")
 
 
 def _overlap(first: dict, second: dict) -> bool:
@@ -350,7 +352,7 @@ def _check_weighted(value: Any, path: str, key: str, weight_key: str) -> None:
         _number(item[weight_key], _join(item_path, weight_key), above=0)
 
 
-def _check_start_area(value: Any, path: str) -> None:
+def _check_start_area(value: Any, path: str, max_time: float) -> None:
     area = _object(value, path)
     optional = ("profiles", "initial", "arrivals", "premovement", "routes")
     _keys(area, path, ("region", "boundary"), optional)
@@ -363,16 +365,16 @@ def _check_start_area(value: Any, path: str) -> None:
     if "initial" in area:
         _check_initial(area["initial"], _join(path, "initial"))
     if "arrivals" in area:
-        _check_arrivals(area["arrivals"], _join(path, "arrivals"))
+        _check_arrivals(area["arrivals"], _join(path, "arrivals"), max_time)
     if "premovement" in area:
         _check_premovement(area["premovement"], _join(path, "premovement"))
     if "initial" not in area and "arrivals" not in area:
         raise _fail(path, "needs initial or arrivals")
 
 
-def _check_start_areas(value: Any, path: str) -> None:
+def _check_start_areas(value: Any, path: str, max_time: float) -> None:
     for name, area in _entries(value, path, 1).items():
-        _check_start_area(area, _join(path, name))
+        _check_start_area(area, _join(path, name), max_time)
 
 
 def _check_structure(data: dict) -> None:
@@ -384,7 +386,7 @@ def _check_structure(data: dict) -> None:
     _check_profiles(data.get("agent_profiles", {}), "agent_profiles")
     _check_targets(data.get("exits", {}), data.get("waypoints", {}))
     _check_zones(data.get("zones", {}), "zones")
-    _check_start_areas(data["start_areas"], "start_areas")
+    _check_start_areas(data["start_areas"], "start_areas", data["simulation"]["max_time"])
     _check_routes(data.get("routes", {}), "routes")
     if not isinstance(data.get("editor", {}), dict):
         raise _fail("editor", "must be an object")

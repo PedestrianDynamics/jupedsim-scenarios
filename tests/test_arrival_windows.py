@@ -103,6 +103,24 @@ def test_arrivals_still_waiting_at_max_time_are_not_counted():
         result.cleanup()
 
 
+def test_run_with_arrivals_not_created_is_not_a_success():
+    pytest.importorskip("jupedsim")
+    data = read_valid("two_windows")
+    data["simulation"]["max_time"] = 30.0
+    data["start_areas"]["source"]["initial"] = {"number": 3}
+    data["start_areas"]["source"]["arrivals"] = [
+        {"start": 0, "end": 5, "number": 5},
+        {"start": 25, "end": 35, "number": 10},
+    ]
+    result = run_scenario(Scenario(raw=data), seed=1)
+    result.cleanup()
+    assert result.metrics["status"] == "timeout"
+    assert result.success is False
+    assert result.arrivals_not_created == 5
+    assert result.total_agents == 13
+    assert result.metrics["all_evacuated"] is False
+
+
 def test_strict_window_fails_when_blocked_at_its_due_time():
     pytest.importorskip("jupedsim")
     arrivals = [{"start": 0, "end": 4, "number": 4, "strict": True}]

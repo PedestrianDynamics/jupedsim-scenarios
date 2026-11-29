@@ -65,6 +65,15 @@ def test_set_arrivals_keeps_the_initial_population(corridor_v3):
     assert [w["start"] for w in area["arrivals"]] == [0, 65]
 
 
+def test_set_arrivals_rejects_a_window_after_max_time(corridor_v3):
+    corridor_v3.max_simulation_time = 60.0
+    before = copy.deepcopy(corridor_v3.raw)
+    with pytest.raises(ScenarioFormatError, match="max_time") as excinfo:
+        corridor_v3.set_arrivals("hall", [{"start": 60, "end": 70, "number": 5}])
+    assert excinfo.value.path == "start_areas.hall.arrivals[0]"
+    assert corridor_v3.raw == before
+
+
 def test_set_arrivals_rejects_overlapping_windows(corridor_v3):
     before = copy.deepcopy(corridor_v3.raw)
     with pytest.raises(ScenarioFormatError, match="overlaps") as excinfo:
