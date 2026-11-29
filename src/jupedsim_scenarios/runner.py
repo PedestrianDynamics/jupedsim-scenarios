@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import itertools
 import json
 import logging
 import os
@@ -1768,11 +1769,12 @@ def _spawn_flow_agents(
             agent_radii=agent_radii,
             flow_variant_rng=flow_variant_rng,
         )
-        if not spawned:
-            _fail_if_strict(flow_dist, arrival, source_id, current_time, spawning_info)
-            continue
-        agent_counter_per_source[source_id] += 1
-        pending_flow_samples.pop(source_id, None)
+        if spawned:
+            agent_counter_per_source[source_id] += 1
+            pending_flow_samples.pop(source_id, None)
+        _fail_if_strict_overdue(
+            flow_dist, agent_counter_per_source[source_id], source_id, current_time, spawning_info
+        )
 
 
 def _due_arrival(flow_dist: dict, spawned: int, current_time: float) -> int | None:
@@ -1783,14 +1785,24 @@ def _due_arrival(flow_dist: dict, spawned: int, current_time: float) -> int | No
     return spawned
 
 
-def _fail_if_strict(flow_dist, arrival, source_id, current_time, spawning_info) -> None:
-    """Stop the run when a strict arrival finds no room in its start area."""
-    if not flow_dist["arrival_strict"][arrival]:
+def _fail_if_strict_overdue(flow_dist, spawned, source_id, current_time, spawning_info) -> None:
+    """Stop the run when a strict arrival due by now is still not created.
+
+    Called after this step's attempt: any arrival still waiting with its due
+    time reached misses the first step at or after it, be it for lack of
+    room or behind a backlog of earlier arrivals.
+    """
+    due_times = flow_dist["arrival_times"]
+    strict = flow_dist["arrival_strict"]
+    waiting = range(spawned, len(due_times))
+    overdue = itertools.takewhile(lambda i: due_times[i] <= current_time, waiting)
+    if not any(strict[i] for i in overdue):
         return
     positions = spawning_info["starting_pos_per_source"][source_id]
     raise RuntimeError(
-        f"Failed to spawn agent for flow source {source_id} at time {current_time:.2f}s. "
-        f"All {len(positions)} spawn positions are blocked. "
+        f"Failed to spawn agent for flow source {source_id} at time {current_time:.2f}s: "
+        f"a strict arrival is not created at its due time. "
+        f"Its {len(positions)} spawn positions are blocked or held by earlier arrivals. "
         f"This indicates the spawn area is too crowded or blocked by other agents. "
         f"Consider: 1) Increasing spawn area size, 2) Reducing spawn rate, "
         f"3) Adding more spawn positions, or 4) Checking for obstacles in spawn area."

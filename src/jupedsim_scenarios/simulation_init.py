@@ -719,6 +719,15 @@ def _flow_arrivals(dist_id, params: dict, n_agents: int, max_capacity) -> dict[s
     }
 
 
+def _initial_sample_seed(seed: int, area_key: str) -> int:
+    """Seed for the initial agents of an area that also has arrivals.
+
+    Kept apart from the arrivals' stream so the two populations do not
+    draw the same radius and speed sequence.
+    """
+    return seed + zlib.crc32(f"{area_key}:initial".encode()) % (2**31)
+
+
 def _initial_spawn_params(params: dict) -> dict | None:
     """Params placing a flow area's initial population at time zero, if any."""
     initial = int(params.get("initial_number", 0) or 0)
@@ -1554,6 +1563,7 @@ def _initialize_with_fallback(
                         "params": initial_params,
                         "index": i,
                         "dist_id": dist_id,
+                        "sample_seed": _initial_sample_seed(seed, dist_id),
                     }
                 )
 
@@ -1635,7 +1645,9 @@ def _initialize_with_fallback(
                 f"Mean: {agent_premovement_times.mean():.2f}s"
             )
         # Sample per-agent radius and v0
-        rng = np.random.RandomState(seed + spawn_data["index"])
+        rng = np.random.RandomState(
+            spawn_data.get("sample_seed", seed + spawn_data["index"])
+        )
         sampled_radii, sampled_v0s, sampled_profiles = _sample_agent_values_with_profiles(
             spawn_data["params"], len(positions), rng
         )
@@ -2284,6 +2296,7 @@ def _add_agents(
                         "params": initial_params,
                         "area": dist_area,
                         "distribution_journeys": distribution_journeys,
+                        "sample_seed": _initial_sample_seed(seed, dist_key),
                     }
 
                 logger.info(
@@ -2359,7 +2372,11 @@ def _add_agents(
                     f"Mean: {agent_premovement_times.mean():.2f}s"
                 )
             # Sample per-agent radius and v0
-            rng = np.random.RandomState(seed + zlib.crc32(dist_key.encode()) % (2**31))
+            rng = np.random.RandomState(
+                spawn_data.get(
+                    "sample_seed", seed + zlib.crc32(dist_key.encode()) % (2**31)
+                )
+            )
             sampled_radii, sampled_v0s, sampled_profiles = (
                 _sample_agent_values_with_profiles(params, len(positions), rng)
             )
