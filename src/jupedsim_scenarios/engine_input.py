@@ -8,7 +8,6 @@ one section of the format. Anything the engine cannot express raises
 
 from __future__ import annotations
 
-import copy
 import math
 from typing import Any
 
@@ -156,6 +155,8 @@ def _translate_model(data: dict) -> dict[str, Any]:
     params: dict[str, Any] = {}
     for section in ("parameters", "agent_defaults"):
         for name, value in model.get(section, {}).items():
+            if section == "agent_defaults" and name in _PROFILE_FIELDS:
+                continue
             if name not in known:
                 raise _fail(f"model.{section}.{name}", f"not a parameter of {model['type']}")
             params[known[name]] = value
@@ -197,8 +198,8 @@ def _translate_exits(data: dict, ids: Ids) -> dict[str, dict]:
 
 def _waiting(wait: dict) -> dict[str, Any]:
     out = {"waiting_time": wait["mean"], "waiting_time_distribution": wait["distribution"]}
-    if "std" in wait:
-        out["waiting_time_std"] = wait["std"]
+    # Explicit, so the engine's default std of 1.0 never applies.
+    out["waiting_time_std"] = wait.get("std", 0.0)
     return out
 
 
@@ -269,8 +270,27 @@ def _translate_profiles(data: dict, ids: Ids) -> dict[str, dict]:
                 raise _fail(
                     f"agent_profiles.{name}.{field}", f"per-profile model fields {_PLAN_B}"
                 )
-        profiles[ids["profiles", name]] = copy.deepcopy(profile)
+        profiles[ids["profiles", name]] = _complete_profile(name, profile, data["model"])
     return profiles
+
+
+def _distribution(spec: dict) -> dict:
+    """The keys the engine reads from a sampled distribution."""
+    return {key: spec[key] for key in ("distribution", "mean", "std") if key in spec}
+
+
+def _complete_profile(name: str, profile: dict, model: dict) -> dict:
+    """The profile with radius and desired speed; gaps come from agent_defaults."""
+    defaults = model.get("agent_defaults", {})
+    complete = {}
+    for field in _PROFILE_FIELDS:
+        if field in profile:
+            complete[field] = _distribution(profile[field])
+        elif field in defaults:
+            complete[field] = {"distribution": "constant", "mean": defaults[field]}
+        else:
+            raise _fail(f"agent_profiles.{name}", f"{field} is missing and has no agent default")
+    return complete
 
 
 def _percentages(shares: list[float]) -> list[int]:
@@ -322,6 +342,7 @@ def _arrival_params(area: dict, initial: int) -> dict[str, Any]:
         "flow_end_time": windows[-1]["end"],
     }
     if initial:
+        # The engine does not read initial_number yet, so these agents are not spawned.
         params["initial_number"] = initial
     if any(w.get("strict") for w in windows):
         params["strict_spawning"] = True
@@ -361,7 +382,8 @@ def _translate_start_areas(data: dict, region: Polygon, ids: Ids) -> dict[str, d
         }
         if "routes" in area:
             entry["journey_weights"] = [
-                {"journey_id": ids["routes", item["route"]], "weight": item["weight"]} for item in area["routes"]
+                {"journey_id": ids["routes", item["route"]], "weight": item["weight"]}
+                for item in area["routes"]
             ]
         areas[ids["start_areas", name]] = entry
     return areas

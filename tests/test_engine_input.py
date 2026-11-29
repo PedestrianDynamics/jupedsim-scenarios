@@ -82,12 +82,131 @@ def test_arrivals_become_a_schedule_and_initial_stays_separate():
     assert p["use_flow_spawning"] is True
 
 
-def test_initial_with_arrivals_is_kept_as_initial_number():
+def test_initial_with_arrivals_maps_to_initial_number_only():
     data = read_valid("two_windows")
     data["start_areas"]["source"]["initial"] = {"number": 3}
     engine, _, ids = translate(data)
     params = engine["distributions"][ids["start_areas", "source"]]["parameters"]
     assert params["initial_number"] == 3
+
+
+@pytest.mark.xfail(
+    strict=True, reason="engine ignores initial_number until arrivals per window land"
+)
+def test_initial_and_arrivals_both_reach_the_run():
+    pytest.importorskip("jupedsim")
+    data = read_valid("two_windows")
+    data["start_areas"]["source"]["initial"] = {"number": 3}
+    result = run_scenario(scenario_from(data), seed=1)
+    try:
+        assert result.total_agents == 13
+        assert result.trajectory_dataframe()["id"].nunique() == 13
+    finally:
+        result.cleanup()
+
+
+def test_two_routes_keep_their_weights():
+    data = corridor(routes={"r": {"targets": ["main"]}, "q": {"targets": ["desk", "main"]}})
+    data["start_areas"]["hall"]["routes"] = [
+        {"route": "r", "weight": 3}, {"route": "q", "weight": 1}
+    ]
+    engine, _, ids = translate(data)
+    weights = engine["distributions"][ids["start_areas", "hall"]]["journey_weights"]
+    assert weights == [
+        {"journey_id": ids["routes", "r"], "weight": 3},
+        {"journey_id": ids["routes", "q"], "weight": 1},
+    ]
+
+
+def test_max_throughput_on_an_exit_and_a_waypoint():
+    data = corridor()
+    data["exits"]["main"]["max_throughput"] = 2.0
+    del data["waypoints"]["desk"]["waiting_time"]
+    data["waypoints"]["desk"]["max_throughput"] = 0.5
+    engine, _, ids = translate(data)
+    exit_ = engine["exits"][ids["exits", "main"]]
+    desk = engine["checkpoints"][ids["waypoints", "desk"]]
+    assert (exit_["enable_throughput_throttling"], exit_["max_throughput"]) == (True, 2.0)
+    assert (desk["enable_throughput_throttling"], desk["max_throughput"]) == (True, 0.5)
+
+
+def test_exit_without_limit_is_not_throttled():
+    engine, _, ids = translate(corridor())
+    exit_ = engine["exits"][ids["exits", "main"]]
+    assert exit_["enable_throughput_throttling"] is False
+
+
+def test_gaussian_waiting_time_keeps_its_std():
+    data = corridor()
+    data["waypoints"]["desk"]["waiting_time"] = {"distribution": "gaussian", "mean": 4, "std": 1.5}
+    engine, _, ids = translate(data)
+    desk = engine["checkpoints"][ids["waypoints", "desk"]]
+    assert desk["waiting_time"] == 4
+    assert desk["waiting_time_distribution"] == "gaussian"
+    assert desk["waiting_time_std"] == 1.5
+
+
+def test_waiting_time_without_std_is_written_as_zero():
+    engine, _, ids = translate(corridor())
+    assert engine["checkpoints"][ids["waypoints", "desk"]]["waiting_time_std"] == 0.0
+
+
+def test_premovement_gets_its_five_engine_keys():
+    data = corridor()
+    data["start_areas"]["hall"]["premovement"] = {
+        "distribution": "gamma", "a": 2.0, "b": 15.0, "seed": 7
+    }
+    engine, _, ids = translate(data)
+    params = engine["distributions"][ids["start_areas", "hall"]]["parameters"]
+    assert {k: v for k, v in params.items() if "premovement" in k} == {
+        "use_premovement": True,
+        "premovement_distribution": "gamma",
+        "premovement_param_a": 2.0,
+        "premovement_param_b": 15.0,
+        "premovement_seed": 7,
+    }
+
+
+def radius_only_corridor(**defaults):
+    data = corridor(model={"type": "CollisionFreeSpeedModel", "agent_defaults": defaults})
+    data["agent_profiles"] = {"p": {"radius": {"distribution": "constant", "mean": 0.2}}}
+    data["start_areas"]["hall"]["profiles"] = [{"profile": "p", "share": 1}]
+    return data
+
+
+def test_profile_gap_is_filled_from_agent_defaults():
+    data = radius_only_corridor(desired_speed=1.1)
+    engine, _, ids = translate(data)
+    validate_population(engine)
+    profile = engine["population_profiles"][ids["profiles", "p"]]
+    assert profile["desired_speed"] == {"distribution": "constant", "mean": 1.1}
+    assert "desired_speed" not in sim_params(engine)
+
+
+def test_profile_with_a_gap_runs_to_success():
+    pytest.importorskip("jupedsim")
+    result = run_scenario(scenario_from(radius_only_corridor(desired_speed=1.1)), seed=1)
+    try:
+        assert result.success
+        assert result.total_agents == 10
+    finally:
+        result.cleanup()
+
+
+def test_profile_gap_without_default_is_rejected():
+    with pytest.raises(ScenarioFormatError, match="desired_speed") as excinfo:
+        to_engine_input(radius_only_corridor())
+    assert excinfo.value.path == "agent_profiles.p"
+
+
+def test_profile_distribution_keys_the_engine_ignores_are_dropped():
+    data = radius_only_corridor(desired_speed=1.1)
+    data["agent_profiles"]["p"]["radius"] = {
+        "distribution": "gaussian", "mean": 0.2, "std": 0.02, "min": 0.1, "max": 0.3
+    }
+    engine, _, ids = translate(data)
+    radius = engine["population_profiles"][ids["profiles", "p"]]["radius"]
+    assert radius == {"distribution": "gaussian", "mean": 0.2, "std": 0.02}
 
 
 def test_several_regions_point_to_plan_b():
@@ -291,7 +410,11 @@ def test_walkable_area_is_the_region_with_its_holes():
 
 
 def build_scenario(name):
-    engine, wkt = to_engine_input(read_valid(name))
+    return scenario_from(read_valid(name))
+
+
+def scenario_from(data):
+    engine, wkt = to_engine_input(data)
     settings = engine["config"]["simulation_settings"]
     params = dict(settings["simulationParams"])
     return Scenario(
