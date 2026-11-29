@@ -47,7 +47,7 @@ from shapely import wkt
 from shapely.geometry import Polygon
 
 from .agent_parameters import PER_AGENT_FIELDS, _is_number, precedence_warning
-from .capacity import DEFAULT_AGENT_RADIUS, max_agents_for_distribution
+from .capacity import DEFAULT_AGENT_RADIUS, max_agents_for_start_area
 from .direct_steering_runtime import (
     advance_path_target,
     assign_agent_target,
@@ -1232,7 +1232,7 @@ class Scenario:
         static = self._static_counts(factor)
         overflow = []
         for area_id, _current, requested in static:
-            limit = max_agents_for_distribution(self, area_id)
+            limit = max_agents_for_start_area(self, area_id)
             if requested > limit:
                 overflow.append(f"{area_id!r}: requested {requested}, max {limit}")
         if overflow:

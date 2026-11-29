@@ -12,7 +12,7 @@ import pytest
 from jupedsim_scenarios import (
     PRACTICAL_PACKING_FACTOR,
     CapacityError,
-    max_agents_for_distribution,
+    max_agents_for_start_area,
     scale_agents,
 )
 
@@ -30,7 +30,7 @@ def _profile(scenario):
 def test_max_agents_matches_app_rule(corridor_scenario):
     # 4 x 5 m start area, radius 0.15: floor(20 / (pi * 0.0225) * 0.5) = 141
     assert PRACTICAL_PACKING_FACTOR == 0.5
-    assert max_agents_for_distribution(corridor_scenario, DIST) == 141
+    assert max_agents_for_start_area(corridor_scenario, DIST) == 141
 
 
 def test_max_agents_uses_the_largest_profile_radius(corridor_scenario):
@@ -39,37 +39,37 @@ def test_max_agents_uses_the_largest_profile_radius(corridor_scenario):
     corridor_scenario.raw["agent_profiles"]["big"] = big
     _area(corridor_scenario)["profiles"].append({"profile": "big", "share": 1})
     # 20 m2 at radius 0.3: floor(20 / (pi * 0.09) * 0.5) = 35
-    assert max_agents_for_distribution(corridor_scenario, DIST) == 35
+    assert max_agents_for_start_area(corridor_scenario, DIST) == 35
 
 
 def test_max_agents_without_profiles_uses_the_agent_default(corridor_scenario):
     _area(corridor_scenario).pop("profiles")
     corridor_scenario.raw.pop("agent_profiles")
     corridor_scenario.raw["model"]["agent_defaults"] = {"radius": 0.3, "desired_speed": 1.2}
-    assert max_agents_for_distribution(corridor_scenario, DIST) == 35
+    assert max_agents_for_start_area(corridor_scenario, DIST) == 35
 
 
 def test_max_agents_subtracts_obstacles(corridor_scenario):
     region = corridor_scenario.raw["geometry"]["regions"][0]
     region["holes"] = [[[1, 1], [3, 1], [3, 3], [1, 3]]]
     # 20 m2 minus a 4 m2 hole
-    assert max_agents_for_distribution(corridor_scenario, DIST) == 113
+    assert max_agents_for_start_area(corridor_scenario, DIST) == 113
 
 
 def test_max_agents_names_an_unknown_start_area(corridor_scenario):
     with pytest.raises(KeyError, match="nope"):
-        max_agents_for_distribution(corridor_scenario, "nope")
+        max_agents_for_start_area(corridor_scenario, "nope")
 
 
 def test_count_mode_passes_at_capacity(corridor_scenario):
-    limit = max_agents_for_distribution(corridor_scenario, DIST)
+    limit = max_agents_for_start_area(corridor_scenario, DIST)
     corridor_scenario.set_initial_count(DIST, 1)
     corridor_scenario.scale_agents(limit)
     assert _area(corridor_scenario)["initial"]["number"] == limit
 
 
 def test_count_mode_refuses_one_over_capacity_and_leaves_scenario_untouched(corridor_scenario):
-    limit = max_agents_for_distribution(corridor_scenario, DIST)
+    limit = max_agents_for_start_area(corridor_scenario, DIST)
     corridor_scenario.set_initial_count(DIST, 1)
     before = copy.deepcopy(corridor_scenario.raw)
     with pytest.raises(CapacityError, match="mode='flow'") as exc:
@@ -150,7 +150,7 @@ def four_start_areas():
 
 def test_dry_run_refuses_count_the_placer_cannot_fit(four_start_areas):
     four_start_areas.seed = 2
-    assert max_agents_for_distribution(four_start_areas, "jps-distributions_2") == 23
+    assert max_agents_for_start_area(four_start_areas, "jps-distributions_2") == 23
     before = copy.deepcopy(four_start_areas.raw)
     with pytest.raises(CapacityError, match="mode='flow'") as exc:
         four_start_areas.scale_agents(2)
