@@ -233,8 +233,8 @@ switch to `run_sweep_from_factory`: each trial gets a freshly-built
 scenario from our factory function.
 
 The bottleneck opening in the default scenario sits between
-`y = 2.5` and `y = 3.5` (width 1.0 m). We rewrite the WKT to vary it,
-centred on `y = 3.0`.
+`y = 2.5` and `y = 3.5` (width 1.0 m). We rewrite the hole of the floor
+region to vary it, centred on `y = 3.0`.
 
 We plot two curves per model:
 
@@ -244,7 +244,7 @@ We plot two curves per model:
   linear fit `J = 1.9·b` reported in Fig. 4 of
   [Seyfried et al., *Enhanced empirical data for the fundamental diagram and the flow through bottlenecks*](https://arxiv.org/pdf/1007.4058).
 
-Watch the `CollisionFreeSpeedModel` point at `b = 0.8 m`: agents clog
+Watch the `CollisionFreeSpeedModelTordeux2016` point at `b = 0.8 m`: agents clog
 and only a fraction evacuates before the (raised) simulation cap fires.
 Different models cope with the same narrow geometry differently — a
 useful reminder that "which model" is itself a parameter worth sweeping.
@@ -303,7 +303,7 @@ print(agg2)
 code("""
 fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(13, 4.5))
 colors = {"SocialForceModel": "#1f6feb",
-          "CollisionFreeSpeedModel": "#2da44e",
+          "CollisionFreeSpeedModelTordeux2016": "#2da44e",
           "WarpDriverModel": "#bf8700"}
 
 for model in MODELS_2D:
