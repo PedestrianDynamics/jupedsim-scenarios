@@ -27,6 +27,9 @@ Conventions
   sections (``exits``, ``start_areas``, ...) or the ``id`` field of
   regions and connectors.
 - Unknown keys are an error everywhere except inside ``editor``.
+- Numbers are finite: ``NaN`` and ``Infinity`` are rejected.
+- The order of the entries is part of the scenario. Reordering start
+  areas, exits or waypoints changes the random streams, and so the run.
 
 Top-level keys
 ==============
@@ -170,7 +173,7 @@ All three fields are required.
      - Type
      - Meaning
    * - ``seed``
-     - integer, at least 0
+     - integer, 0 to 2147483647 (2\ :sup:`31` − 1)
      - Seed of the run. ``run_scenario(scenario, seed=...)`` overrides it.
    * - ``dt``
      - number (s), positive
@@ -257,8 +260,10 @@ these names; any other name is rejected when the scenario runs:
      - ``time_horizon``, ``step_size``, ``sigma``, ``time_uncertainty``,
        ``velocity_uncertainty_x``, ``velocity_uncertainty_y``
 
-The library looks a name up in one list per model, so a per-agent field
-written under ``parameters`` is also accepted.
+A per-agent field belongs under ``agent_defaults`` and a model-level
+parameter under ``parameters``. A name in the other section is rejected
+when the scenario runs, with a message that names the section it
+belongs to.
 
 ``agent_profiles``
 ==================
@@ -273,12 +278,11 @@ field to a distribution:
      "desired_speed": {"distribution": "gaussian", "mean": 1.34, "std": 0.26}
    }
 
-A distribution has ``distribution`` (``"constant"`` or ``"gaussian"``,
-required), ``mean`` and, for a Gaussian, ``std`` (at least 0). A Gaussian
-without ``std``, or with ``std`` 0, gives every agent the mean. Gaussian
-draws are clipped to 0.1–1.0 m for the radius and to 0.1–5.0 m/s for
-the desired speed. The fields ``min``, ``max``, ``a`` and ``b`` are
-accepted but not used.
+A distribution has ``distribution`` (``"constant"`` or ``"gaussian"``)
+and ``mean``, and a Gaussian also has ``std`` (at least 0); all are
+required where they apply, and no other key is allowed. A Gaussian with
+``std`` 0 gives every agent the mean. Gaussian draws are clipped to
+0.1–1.0 m for the radius and to 0.1–5.0 m/s for the desired speed.
 
 A field a profile leaves out comes from ``model.agent_defaults``. A
 profile whose ``radius`` or ``desired_speed`` is neither in the profile
@@ -406,9 +410,9 @@ start areas.
      - one of ``initial``, ``arrivals``
      - Agents created during the run. Each window is
        ``{"start": s, "end": s, "number": n}`` with an optional
-       ``"strict": true``. ``start`` is at least 0, ``end`` greater than
-       ``start``, ``number`` an integer of at least 1. Windows must not
-       overlap.
+       ``"strict": true``. ``start`` is at least 0 and less than
+       ``simulation.max_time``, ``end`` greater than ``start``,
+       ``number`` an integer of at least 1. Windows must not overlap.
    * - ``profiles``
      - array
      - no
@@ -442,7 +446,9 @@ largest remainder; a share that comes to less than 1 % is rejected.
 ``a`` and ``b`` are required. They mean: for gamma, shape and scale; for
 lognormal, mean and standard deviation of the underlying normal
 distribution; for weibull, scale and shape; for uniform, the shortest
-and the longest time in seconds. ``seed`` is optional; without it, or
+and the longest time in seconds. Both are positive for gamma and
+weibull; ``b`` is at least 0 for lognormal; for uniform, ``a`` is at
+least 0 and at most ``b``. ``seed`` is optional; without it, or
 with ``null``, the scenario seed decides. The distributions follow
 `doi:10.1016/j.firesaf.2018.12.009 <https://doi.org/10.1016/j.firesaf.2018.12.009>`__.
 
@@ -451,6 +457,8 @@ with ``null``, the scenario seed decides. The distributions follow
 
 An object of routes, keyed by route id. A route has one field,
 ``targets``: an ordered array of exit and waypoint ids, at least one.
+An exit can only be the last target, since agents leave the simulation
+there.
 
 .. code-block:: json
 
@@ -517,8 +525,11 @@ An arrival is created at the first time step at or after its due time
 at which the start area has room. At most one agent per start area is
 created in a time step. A blocked arrival waits, also after its window
 has ended; the arrivals behind it keep their due times. An arrival that
-is still waiting when the run reaches ``max_time`` is not created, and
-the result counts only the agents that were created.
+is still waiting when the run reaches ``max_time`` is not created. The
+result then counts only the agents that were created, reports the status
+``timeout`` and no success, and gives the number of arrivals not created
+in :py:attr:`~jupedsim_scenarios.ScenarioResult.arrivals_not_created`.
+A window must start before ``max_time``; it may end after it.
 
 With ``"strict": true`` the run stops with an error as soon as an
 arrival of that window is not created at the first time step at or
@@ -593,7 +604,9 @@ scenarios are valid files, and :py:func:`~jupedsim_scenarios.validate`
 accepts them, but the library rejects them when they are run:
 
 - several regions, or any connector;
+- a scenario without an exit;
 - a route that does not end in an exit (a closed route);
+- a route that names one target twice;
 - an exit or waypoint whose areas are separate, that is, whose union is
   not one polygon without holes;
 - a profile field other than ``radius`` and ``desired_speed``.
@@ -700,7 +713,10 @@ example the ``jsonschema`` package:
 The schema cannot express the rules across sections and some value
 rules: unique ids per namespace, references that resolve, areas that
 overlap their region, valid polygons, a window whose ``end`` is greater
-than its ``start``, windows that do not overlap, and the names allowed
-for ``distribution``. ``validate`` checks these as well,
+than its ``start``, windows that do not overlap, a window that starts
+before ``simulation.max_time``, an exit only as the last target of a
+route, ``a`` at most ``b`` for a uniform pre-movement, and finite
+numbers (Python's ``json`` module reads ``NaN`` and ``Infinity``).
+``validate`` checks these as well,
 and :py:func:`~jupedsim_scenarios.load_scenario` and
 :py:func:`~jupedsim_scenarios.save_scenario` call it.

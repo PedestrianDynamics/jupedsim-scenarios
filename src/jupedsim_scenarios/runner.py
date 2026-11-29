@@ -1109,8 +1109,10 @@ class Scenario:
         ``desired_speed``, ``desired_speed_distribution``,
         ``desired_speed_std``. The values go to the start area's own profile;
         a profile shared with other start areas is copied first, and an area
-        without a profile gets one built from ``model.agent_defaults``. An
-        area that mixes several profiles is refused.
+        without a profile gets one. Only the fields named are written, so the
+        others keep following ``model.agent_defaults``; a call without
+        arguments changes nothing. An area that mixes several profiles is
+        refused.
 
         ``v0``, ``v0_std``, and ``v0_distribution`` are accepted as
         deprecated aliases for the ``desired_speed*`` keys and emit a

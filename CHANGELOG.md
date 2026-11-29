@@ -22,10 +22,17 @@ earlier format are no longer loaded.
   start areas with an initial population and arrival windows, agent
   profiles, routes, and an `editor` object the library ignores and
   keeps. The reference page is `docs/source/format.rst`. The library
-  runs single-region scenarios; several regions, connectors, closed
-  routes, separate areas of one target and profile fields other than
-  radius and desired speed are valid in the file and rejected at run
-  time with a `ScenarioFormatError`.
+  runs single-region scenarios; several regions, connectors, a scenario
+  without an exit, closed routes, routes that name a target twice,
+  separate areas of one target and profile fields other than radius and
+  desired speed are valid in the file and rejected at run time with a
+  `ScenarioFormatError`.
+- Each value has one place in the file. Model-level parameters go in
+  `model.parameters` and per-agent fields in `model.agent_defaults`; a
+  name in the other section is rejected with the section it belongs to.
+  A profile distribution holds `distribution`, `mean` and, for a
+  Gaussian, `std`, and no bounds. An exit can only be the last target of
+  a route, and an arrival window starts before `simulation.max_time`.
 - A JSON Schema for the format, `jupedsim_scenarios/schema/scenario-v3.json`,
   with the `$id` `https://www.jupedsim.org/schemas/scenario/v3.json`.
 - `validate(document)` checks a document in Python and raises
@@ -34,6 +41,8 @@ earlier format are no longer loaded.
 - `Scenario.regions`, `Scenario.start_areas`, `Scenario.seed` and
   `Scenario.model_type` as properties over the document,
   `Scenario.set_initial_count` and `Scenario.set_arrivals`.
+- `ScenarioResult.arrivals_not_created`, the number of declared
+  arrivals a run did not create before it ended.
 - `scripts/convert_legacy_scenario.py`, a development script that
   converts a scenario of the old format and lists what it could not
   carry over faithfully.
@@ -122,7 +131,9 @@ earlier format are no longer loaded.
 - `set_agent_params` writes radius and desired speed to the start
   area's own agent profile; a profile shared with other start areas is
   copied first, and an area that mixes several profiles is refused with
-  `PopulationMixError`.
+  `PopulationMixError`. It writes only the fields it is given, so the
+  others keep following `model.agent_defaults`; called without arguments
+  it changes nothing.
 - `scale_agents` scales `initial.number` and every window's `number`;
   `mode="flow"` stretches the windows and leaves the initial population
   alone.
@@ -139,8 +150,10 @@ earlier format are no longer loaded.
   creates no JuPedSim stages or journeys. `stage_map` and the journey
   ids hold the library's own numbering.
 - The golden-run baselines in `tests/golden/expected.json` were recorded
-  with this library on JuPedSim 2.0. Five of the eight fixtures keep the
-  evacuation time they had on JuPedSim 1.4.2.
+  with this library on JuPedSim 2.0. Five of the eight fixtures converted
+  from the old format keep the evacuation time they had on JuPedSim
+  1.4.2. A ninth fixture, `two_windows_initial`, pins arrivals next to an
+  initial population.
 
 - The Python API uses JuPedSim 2.0's routing terms. `Scenario.stages`,
   `add_stage`, `remove_stage`, `list_stages` and
@@ -155,6 +168,13 @@ earlier format are no longer loaded.
 
 ### Fixed
 
+- Two runs of one scenario with arrivals and one seed in one process,
+  for example the trials of a sequential `run_sweep`, give the same
+  trajectory. Before, arrivals drew their target and route from
+  JuPedSim's agent ids, which count per process.
+- A run that ends with declared arrivals not created reports status
+  `timeout` and no success. Before, it reported `completed` once the
+  created agents had left.
 - `ScenarioRunner.result()` called during a run writes the rows JuPedSim's
   HDF5 writer still buffers, so the trajectory holds every recorded
   frame.

@@ -158,7 +158,8 @@ A start area takes the radius and desired speed of its agents from
 the agent profiles it lists (see :doc:`format`).
 :py:meth:`~jupedsim_scenarios.Scenario.set_agent_params` writes them to
 the start area's own profile; a profile shared with other start areas
-is copied first.
+is copied first. It writes only the fields it is given, so the others
+keep following ``model.agent_defaults``.
 
 .. code-block:: python
 
