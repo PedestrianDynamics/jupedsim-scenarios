@@ -243,8 +243,10 @@ def test_profile_distribution_keys_the_engine_ignores_are_dropped():
     assert radius == {"distribution": "gaussian", "mean": 0.2, "std": 0.02}
 
 
-def test_several_regions_point_to_plan_b():
-    with pytest.raises(ScenarioFormatError, match="plan B") as excinfo:
+def test_several_regions_are_not_supported_yet():
+    with pytest.raises(
+        ScenarioFormatError, match="several regions and connectors are not supported yet"
+    ) as excinfo:
         to_engine_input(read_valid("staircase"))
     assert excinfo.value.path == "geometry"
 
@@ -356,7 +358,9 @@ def test_separate_areas_of_one_target_point_to_plan_b():
     data["exits"]["main"]["areas"].append(
         {"region": "floor", "boundary": [[0, 2], [1, 2], [1, 3], [0, 3]]}
     )
-    with pytest.raises(ScenarioFormatError, match="plan B") as excinfo:
+    with pytest.raises(
+        ScenarioFormatError, match="several separate areas of one target are not supported yet"
+    ) as excinfo:
         to_engine_input(data)
     assert excinfo.value.path == "exits.main"
 
@@ -374,7 +378,9 @@ def test_touching_areas_are_merged_into_one_polygon():
 
 def test_closed_route_is_rejected():
     data = corridor(routes={"r": {"targets": ["desk"]}})
-    with pytest.raises(ScenarioFormatError, match="plan B") as excinfo:
+    with pytest.raises(
+        ScenarioFormatError, match="a route that does not end in an exit is not supported yet"
+    ) as excinfo:
         to_engine_input(data)
     assert excinfo.value.path == "routes.r"
 

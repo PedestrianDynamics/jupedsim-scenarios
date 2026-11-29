@@ -192,8 +192,8 @@ def test_converted_files_validate(name):
     try:
         to_engine_input(v3)
     except ScenarioFormatError as exc:
-        assert "plan B" in str(exc), str(exc)
-        assert name in PLAN_B_INPUTS, f"{name} needs plan B: {exc}"
+        assert "not supported yet" in str(exc), str(exc)
+        assert name in PLAN_B_INPUTS, f"{name} is not supported yet: {exc}"
     else:
         assert name not in PLAN_B_INPUTS
 
@@ -354,15 +354,15 @@ def test_fallback_file_without_waits_keeps_no_routes():
     assert "routes" not in start_area(v3)
 
 
-def test_area_overrides_go_to_the_profile_and_need_plan_b():
+def test_area_overrides_go_to_the_profile_and_are_not_supported_yet():
     old = old_scenario(
         {"agent_parameter_overrides": {"CollisionFreeSpeedModel": {"time_gap": 2.0}}}
     )
     v3, notes = convert(old, WALKABLE)
     profile = v3["agent_profiles"][start_area(v3)["profiles"][0]["profile"]]
     assert profile["time_gap"] == {"distribution": "constant", "mean": 2.0}
-    assert any("plan B" in note for note in notes)
-    with pytest.raises(ScenarioFormatError, match="plan B"):
+    assert any("not supported yet" in note for note in notes)
+    with pytest.raises(ScenarioFormatError, match="per-profile model fields are not supported yet"):
         to_engine_input(v3)
 
 

@@ -76,7 +76,7 @@ _ID_PREFIXES = {
     "profiles": "profile_",
 }
 Ids = dict[tuple[str, str], str]
-_PLAN_B = "need plan B"
+_NOT_YET = "not supported yet"
 
 
 def _fail(path: str, message: str) -> ScenarioFormatError:
@@ -120,7 +120,7 @@ def engine_ids(data: dict) -> Ids:
 def _check_single_region(data: dict) -> None:
     geometry = data["geometry"]
     if len(geometry["regions"]) > 1 or geometry.get("connectors"):
-        raise _fail("geometry", f"several regions and connectors {_PLAN_B}")
+        raise _fail("geometry", f"several regions and connectors are {_NOT_YET}")
 
 
 def _region_polygon(data: dict) -> Polygon:
@@ -134,7 +134,7 @@ def _target_polygon(path: str, areas: list[dict]) -> list[list[float]]:
         return _ring(areas[0]["boundary"])
     union = unary_union([Polygon(area["boundary"]) for area in areas])
     if not isinstance(union, Polygon) or union.interiors:
-        raise _fail(path, f"several separate areas of one target {_PLAN_B}")
+        raise _fail(path, f"several separate areas of one target are {_NOT_YET}")
     return [list(point) for point in union.exterior.coords]
 
 
@@ -239,7 +239,7 @@ def _check_routes_end_in_exits(data: dict) -> None:
     exits = data.get("exits", {})
     for name, route in data.get("routes", {}).items():
         if route["targets"][-1] not in exits:
-            raise _fail(f"routes.{name}", f"a route that does not end in an exit {_PLAN_B}")
+            raise _fail(f"routes.{name}", f"a route that does not end in an exit is {_NOT_YET}")
 
 
 def _translate_routes(data: dict, ids: Ids) -> list[dict]:
@@ -268,7 +268,7 @@ def _translate_profiles(data: dict, ids: Ids) -> dict[str, dict]:
         for field in profile:
             if field not in _PROFILE_FIELDS:
                 raise _fail(
-                    f"agent_profiles.{name}.{field}", f"per-profile model fields {_PLAN_B}"
+                    f"agent_profiles.{name}.{field}", f"per-profile model fields are {_NOT_YET}"
                 )
         profiles[ids["profiles", name]] = _complete_profile(name, profile, data["model"])
     return profiles

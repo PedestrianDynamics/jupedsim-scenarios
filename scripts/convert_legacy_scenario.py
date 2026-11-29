@@ -135,7 +135,7 @@ def _region_polygons(walkable) -> dict[str, Polygon]:
 
 def _geometry(ctx: _Context) -> dict:
     if len(ctx.regions) > 1:
-        ctx.note("geometry: the walkable area has several parts; each is a region (plan B)")
+        ctx.note("geometry: the walkable area has several parts; each is a region, and several regions are not supported yet")
     regions = [
         {
             "id": name,
@@ -374,7 +374,7 @@ def _area_profile(ctx: _Context, key: str, params: dict) -> dict:
         profile[field] = {"distribution": "constant", "mean": value}
     if overrides:
         ctx.note(
-            f"{key}: per-area model parameters ({', '.join(overrides)}) go into its profile; running them needs plan B"
+            f"{key}: per-area model parameters ({', '.join(overrides)}) go into its profile; per-profile model fields are not supported yet"
         )
     return profile
 

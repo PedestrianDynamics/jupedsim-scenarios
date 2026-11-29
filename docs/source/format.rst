@@ -598,12 +598,12 @@ accepts them, but the library rejects them when they are run:
   not one polygon without holes;
 - a profile field other than ``radius`` and ``desired_speed``.
 
-The run stops with a :py:class:`~jupedsim_scenarios.ScenarioFormatError`
-whose message names the entry and ends with "need plan B", the stage of
-development that adds these features. For the staircase above the
-message is::
+The library does not support these scenarios yet. Running one stops
+with a :py:class:`~jupedsim_scenarios.ScenarioFormatError` whose message
+names the entry and the feature, followed by "not supported yet". For
+the staircase above the message is::
 
-   geometry: several regions and connectors need plan B
+   geometry: several regions and connectors are not supported yet
 
 Known limits of what does run:
 
