@@ -34,7 +34,7 @@ import zlib
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from types import MappingProxyType, SimpleNamespace
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import jupedsim as jps
 import numpy as np
@@ -74,6 +74,9 @@ from .simulation_init import (
     initialize_simulation_from_json,
     sample_flow_arrival,
 )
+
+if TYPE_CHECKING:
+    from .engine import Engine
 
 # Target frame count for ScenarioResult.visualise() when every_nth_frame is
 # left to auto: long runs are subsampled so the plotly animation stays
@@ -1353,6 +1356,10 @@ class ScenarioResult:
 
     metrics: dict[str, Any]
     trajectory_file: str | None = None
+    # Set by the native engine: JuPedSim agent id -> run-local id, and
+    # JuPedSim region id -> v3 region id. Its table covers all regions.
+    agent_ids: dict[int, int] | None = None
+    region_names: dict[int, str] | None = None
 
     @property
     def success(self) -> bool:
@@ -1408,18 +1415,37 @@ class ScenarioResult:
             raise FileNotFoundError("No trajectory file available")
 
         with jps.Hdf5TrajectoryLoader(pathlib.Path(self.trajectory_file)) as loader:
+            if self.agent_ids is not None:
+                return self._all_regions(loader)
             region_id = loader.load_region_ids()[0]
             return loader.load_region_trajectory(region_id)["frame"]["data"]
+
+    def _all_regions(self, loader):
+        """Records of all regions with run-local ids, ordered by frame and id.
+
+        JuPedSim's loader reads one region at a time and without ``z``, so
+        the whole table is read from its dataset.
+        """
+        data = loader._trajectory[:]
+        jps_ids = np.array(sorted(self.agent_ids or {}), dtype=data["id"].dtype)
+        local_ids = np.array([(self.agent_ids or {})[int(i)] for i in jps_ids], dtype=jps_ids.dtype)
+        data["id"] = local_ids[np.searchsorted(jps_ids, data["id"])]
+        return np.sort(data, order=["frame", "id"])
 
     def trajectory_dataframe(self):
         """Load trajectory data into a pandas DataFrame.
 
-        Columns: frame, id, x, y
+        Columns: frame, id, x, y; on the native engine also z and region
+        (the v3 region id), for all regions, with run-local agent ids.
         """
         import pandas as pd
 
         data = self._load_trajectory()
-        return pd.DataFrame({name: data[name] for name in ("frame", "id", "x", "y")})
+        if self.region_names is None:
+            return pd.DataFrame({name: data[name] for name in ("frame", "id", "x", "y")})
+        table = pd.DataFrame({name: data[name] for name in ("frame", "id", "x", "y", "z")})
+        table["region"] = pd.Series(data["region_id"]).map(self.region_names)
+        return table
 
     def _agent_paths(self) -> list[tuple[list[float], list[float]]]:
         """One ``(xs, ys)`` path per agent, in frame order."""
@@ -2114,7 +2140,12 @@ class ScenarioRunner:
     Outside a context manager you can call ``close()`` directly; the
     trajectory file survives ``close()`` so the returned
     ``ScenarioResult`` keeps working.
+
+    ``engine="native"`` runs the scenario on native JuPedSim targets and
+    routes, see :mod:`jupedsim_scenarios.engine`.
     """
+
+    _engine: Engine | None = None
 
     def __init__(
         self,
@@ -2124,11 +2155,21 @@ class ScenarioRunner:
         dt: float | None = None,
         every_nth_frame: int = 10,
         output_path: str | pathlib.Path | None = None,
+        engine: Literal["old", "native"] = "old",
     ):
-        engine, walkable_wkt = to_engine_input(scenario.raw)
+        if _ensure_choice("engine", engine, {"old", "native"}) == "native":
+            self._start_native(
+                scenario.raw,
+                seed=seed,
+                dt=dt,
+                every_nth_frame=every_nth_frame,
+                output_path=output_path,
+            )
+            return
+        engine_dict, walkable_wkt = to_engine_input(scenario.raw)
         self._names_from: dict | None = scenario.raw
         self._start(
-            engine,
+            engine_dict,
             walkable_wkt,
             seed=seed,
             dt=dt,
@@ -2171,15 +2212,7 @@ class ScenarioRunner:
 
         model = _build_model(model_type, sim_params)
 
-        if output_path is None:
-            trajectory_tmp = tempfile.NamedTemporaryFile(suffix=".h5", delete=False)
-            self._output_file: str = trajectory_tmp.name
-            trajectory_tmp.close()
-            self._owns_output = True
-        else:
-            self._output_file = str(pathlib.Path(output_path).resolve())
-            pathlib.Path(self._output_file).parent.mkdir(parents=True, exist_ok=True)
-            self._owns_output = False
+        self._choose_output_file(output_path)
 
         # Everything below this point can fail; on failure we tear down
         # the writer, the config tempfile, and the runner-owned
@@ -2193,6 +2226,51 @@ class ScenarioRunner:
             self._close_partial_init()
             raise
         self._after_initialize(agent_radii, spawning_info)
+
+    def _choose_output_file(self, output_path: str | pathlib.Path | None) -> None:
+        if output_path is None:
+            trajectory_tmp = tempfile.NamedTemporaryFile(suffix=".h5", delete=False)
+            self._output_file: str = trajectory_tmp.name
+            trajectory_tmp.close()
+            self._owns_output = True
+        else:
+            self._output_file = str(pathlib.Path(output_path).resolve())
+            pathlib.Path(self._output_file).parent.mkdir(parents=True, exist_ok=True)
+            self._owns_output = False
+
+    def _start_native(
+        self,
+        data: dict,
+        *,
+        seed: int | None,
+        dt: float | None,
+        every_nth_frame: int,
+        output_path: str | pathlib.Path | None,
+    ) -> None:
+        from .engine import Engine
+
+        _ensure_positive_int("every_nth_frame", every_nth_frame)
+        if dt is not None:
+            _ensure_positive_number("dt", dt)
+        if seed is not None:
+            seed = _ensure_seed(seed)
+        self._names_from = None
+        self._max_time = data["simulation"]["max_time"]
+        self._every_nth_frame = every_nth_frame
+        self._closed = False
+        self._choose_output_file(output_path)
+        try:
+            self._writer = jps.Hdf5TrajectoryWriter(
+                output_file=pathlib.Path(self._output_file),
+                every_nth_frame=every_nth_frame,
+            )
+            self._engine = Engine(data, seed=seed, dt=dt, writer=self._writer)
+        except Exception:
+            self._close_partial_init()
+            raise
+        self._simulation = self._engine.simulation
+        self._seed = self._engine.seed
+        self._walkable_polygon = self._engine.walkable_polygon
 
     def _initialize(self, engine, model, model_type, sim_params, dt, every_nth_frame):
         """Create writer, simulation and agents; return agent radii and spawning info."""
@@ -2290,6 +2368,8 @@ class ScenarioRunner:
         return self._simulation
 
     def _should_continue(self) -> bool:
+        if self._engine is not None:
+            return not self._engine.finished
         if self.agent_count > 0:
             return True
         if not self._has_flow_spawning:
@@ -2310,6 +2390,9 @@ class ScenarioRunner:
     def step(self) -> None:
         """Advance one iteration tick (all per-tick helpers + simulation.iterate)."""
         self._check_open()
+        if self._engine is not None:
+            self._engine.step()
+            return
         with _errors_name_v3_ids(self._names_from):
             self._step()
 
@@ -2387,11 +2470,7 @@ class ScenarioRunner:
         _flush_trajectory_rows(self._writer)
         evacuation_time = float(self._simulation.elapsed_time())
         remaining = int(self._simulation.agent_count())
-        total_agents = self._initial_agent_count
-        not_created = 0
-        if self._has_flow_spawning:
-            total_agents += sum(self._agent_counter_per_source)
-            not_created = sum(self._num_agents_per_source) - sum(self._agent_counter_per_source)
+        total_agents, not_created = self._created_counts()
         max_time = self._max_time
 
         all_evacuated = remaining == 0 and not_created == 0
@@ -2428,7 +2507,25 @@ class ScenarioRunner:
             "seed": self._seed,
             "walkable_polygon": self._walkable_polygon,
         }
-        return ScenarioResult(metrics=metrics, trajectory_file=self._output_file)
+        if self._engine is None:
+            return ScenarioResult(metrics=metrics, trajectory_file=self._output_file)
+        return ScenarioResult(
+            metrics=metrics,
+            trajectory_file=self._output_file,
+            agent_ids=dict(self._engine.agent_ids),
+            region_names=self._engine.region_names,
+        )
+
+    def _created_counts(self) -> tuple[int, int]:
+        """Agents created so far and declared arrivals not created."""
+        if self._engine is not None:
+            counts = self._engine.counts()
+            return counts["created"], counts["arrivals_not_created"]
+        total_agents = self._initial_agent_count
+        if not self._has_flow_spawning:
+            return total_agents, 0
+        created = sum(self._agent_counter_per_source)
+        return total_agents + created, sum(self._num_agents_per_source) - created
 
     def _close_partial_init(self) -> None:
         """Best-effort cleanup for __init__ failure paths.
@@ -2500,6 +2597,7 @@ def run_scenario(
     dt: float | None = None,
     every_nth_frame: int = 10,
     output_path: str | pathlib.Path | None = None,
+    engine: Literal["old", "native"] = "old",
 ) -> ScenarioResult:
     """Run a scenario to completion. Thin wrapper around ``ScenarioRunner``."""
     with ScenarioRunner(
@@ -2508,6 +2606,7 @@ def run_scenario(
         dt=dt,
         every_nth_frame=every_nth_frame,
         output_path=output_path,
+        engine=engine,
     ) as runner:
         runner.run_until()
         return runner.result()
