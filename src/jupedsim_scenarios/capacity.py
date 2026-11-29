@@ -48,9 +48,9 @@ def _engine_area(scenario: Scenario, start_area_id: str) -> tuple[dict, dict]:
     return engine, engine["distributions"][engine_id]
 
 
-def start_area_walkable_area(scenario: Scenario, dist_id: str) -> float:
+def start_area_walkable_area(scenario: Scenario, start_area_id: str) -> float:
     """Area in square metres of the start area polygon minus obstacles."""
-    _, dist = _engine_area(scenario, dist_id)
+    _, dist = _engine_area(scenario, start_area_id)
     polygon = Polygon(dist.get("coordinates", []))
     if polygon.is_empty:
         return 0.0
@@ -60,9 +60,9 @@ def start_area_walkable_area(scenario: Scenario, dist_id: str) -> float:
     return float(polygon.difference(unary_union(holes)).area)
 
 
-def max_agents_for_start_area(scenario: Scenario, dist_id: str) -> int:
-    """Largest agent count the start area ``dist_id`` accepts under the app's rule."""
-    engine, dist = _engine_area(scenario, dist_id)
+def max_agents_for_start_area(scenario: Scenario, start_area_id: str) -> int:
+    """Largest agent count the start area ``start_area_id`` accepts under the app's rule."""
+    engine, dist = _engine_area(scenario, start_area_id)
     params = dist.get("parameters", {})
     mix = params.get(MIX_KEY)
     if mix:
@@ -70,6 +70,6 @@ def max_agents_for_start_area(scenario: Scenario, dist_id: str) -> int:
         radius = _get_max_agent_radius({GROUPS_KEY: groups})
     else:
         radius = float(params.get("radius", DEFAULT_AGENT_RADIUS) or DEFAULT_AGENT_RADIUS)
-    area = start_area_walkable_area(scenario, dist_id)
+    area = start_area_walkable_area(scenario, start_area_id)
     theoretical = area / (math.pi * radius * radius)
     return max(0, math.floor(theoretical * PRACTICAL_PACKING_FACTOR))
