@@ -1,0 +1,298 @@
+"""Translation of scenario format v3 into the engine's input dictionary."""
+
+from __future__ import annotations
+
+import copy
+
+import pytest
+from format_helpers import read_valid
+from shapely import contains_xy
+from shapely import wkt as shapely_wkt
+from shapely.geometry import Polygon
+
+from jupedsim_scenarios import Scenario, run_scenario
+from jupedsim_scenarios.engine_input import to_engine_input
+from jupedsim_scenarios.format_v3 import MODEL_TYPES, ScenarioFormatError
+from jupedsim_scenarios.population import resolve_groups, validate_population
+from jupedsim_scenarios.runner import _MODEL_BUILDERS
+
+WHOLE_REGION = [[0, 0], [20, 0], [20, 5], [0, 5]]
+
+
+def corridor(**overrides):
+    """The waiting_corridor fixture with a start area covering the whole region.
+
+    Keys replace top-level keys; ``initial`` replaces the start area's.
+    """
+    data = copy.deepcopy(read_valid("waiting_corridor"))
+    area = data["start_areas"]["hall"]
+    area["boundary"] = WHOLE_REGION
+    if "initial" in overrides:
+        area["initial"] = overrides.pop("initial")
+    data.update(overrides)
+    return data
+
+
+def sim_params(engine):
+    return engine["config"]["simulation_settings"]["simulationParams"]
+
+
+def test_density_rounds_ties_to_even():
+    engine, _ = to_engine_input(corridor(initial={"density": 0.025}))
+    assert engine["distributions"]["hall"]["parameters"]["number"] == 2
+
+
+def test_density_without_agents_is_rejected():
+    with pytest.raises(ScenarioFormatError) as excinfo:
+        to_engine_input(corridor(initial={"density": 0.001}))
+    assert excinfo.value.path == "start_areas.hall.initial.density"
+
+
+def test_unreferenced_waypoint_is_dropped():
+    data = read_valid("waiting_corridor")
+    data["routes"] = {}
+    data["start_areas"]["hall"].pop("routes")
+    engine, _ = to_engine_input(data)
+    assert engine["checkpoints"] == {}
+
+
+def test_referenced_waypoint_becomes_a_checkpoint_with_its_wait():
+    engine, _ = to_engine_input(read_valid("waiting_corridor"))
+    desk = engine["checkpoints"]["desk"]
+    assert desk["waiting_time"] == 5.0
+    assert desk["waiting_time_distribution"] == "constant"
+    assert engine["journeys_v2"] == [{"id": "r", "sequence": ["desk", "main"]}]
+    weights = engine["distributions"]["hall"]["journey_weights"]
+    assert weights == [{"journey_id": "r", "weight": 1.0}]
+
+
+def test_arrivals_become_a_schedule_and_initial_stays_separate():
+    engine, _ = to_engine_input(read_valid("two_windows"))
+    p = engine["distributions"]["source"]["parameters"]
+    assert [w["number"] for w in p["flow_schedule"]] == [5, 5]
+    assert p.get("initial_number", 0) == 0
+    assert p["use_flow_spawning"] is True
+
+
+def test_initial_with_arrivals_is_kept_as_initial_number():
+    data = read_valid("two_windows")
+    data["start_areas"]["source"]["initial"] = {"number": 3}
+    engine, _ = to_engine_input(data)
+    assert engine["distributions"]["source"]["parameters"]["initial_number"] == 3
+
+
+def test_several_regions_point_to_plan_b():
+    with pytest.raises(ScenarioFormatError, match="plan B") as excinfo:
+        to_engine_input(read_valid("staircase"))
+    assert excinfo.value.path == "geometry"
+
+
+def test_model_parameters_get_their_engine_names():
+    data = corridor(
+        model={
+            "type": "GeneralizedCentrifugalForceModel",
+            "parameters": {"strength_neighbor_repulsion": 0.4},
+            "agent_defaults": {"mass": 70},
+        }
+    )
+    engine, _ = to_engine_input(data)
+    sim = sim_params(engine)
+    assert sim["gcfm_strength_neighbor_repulsion"] == 0.4
+    assert sim["mass"] == 70
+    assert sim["model_type"] == "GeneralizedCentrifugalForceModel"
+
+
+def test_unknown_model_parameter_is_rejected():
+    data = corridor(model={"type": "SocialForceModel", "parameters": {"nope": 1}})
+    with pytest.raises(ScenarioFormatError) as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == "model.parameters.nope"
+
+
+def test_simulation_settings_are_carried():
+    engine, _ = to_engine_input(read_valid("waiting_corridor"))
+    sim = sim_params(engine)
+    assert sim["dt"] == 0.01
+    assert sim["max_simulation_time"] == 200.0
+    assert engine["config"]["simulation_settings"]["baseSeed"] == 1
+
+
+@pytest.mark.parametrize("v3_name", MODEL_TYPES)
+def test_model_type_names_round_trip(v3_name):
+    data = corridor(model={"type": v3_name})
+    engine, _ = to_engine_input(data)
+    engine_name = sim_params(engine)["model_type"]
+    assert engine_name in _MODEL_BUILDERS
+    assert type(_MODEL_BUILDERS[engine_name]({})).__name__ == v3_name
+
+
+def test_every_engine_model_is_reachable():
+    reached = {
+        sim_params(to_engine_input(corridor(model={"type": name}))[0])["model_type"]
+        for name in MODEL_TYPES
+    }
+    assert reached == set(_MODEL_BUILDERS)
+
+
+def test_zone_without_boundary_takes_the_region_boundary():
+    data = corridor(zones={"slow": {"region": "floor", "speed_factor": 0.5}})
+    engine, _ = to_engine_input(data)
+    zone = engine["zones"]["slow"]
+    assert zone["speed_factor"] == 0.5
+    assert Polygon(zone["coordinates"]).equals(Polygon(WHOLE_REGION))
+
+
+def test_profiles_become_a_mix_the_engine_accepts():
+    data = corridor(
+        agent_profiles={
+            "slow": {"radius": {"distribution": "constant", "mean": 0.2},
+                     "desired_speed": {"distribution": "constant", "mean": 0.9}},
+            "fast": {"radius": {"distribution": "constant", "mean": 0.25},
+                     "desired_speed": {"distribution": "gaussian", "mean": 1.5, "std": 0.2}},
+        }
+    )
+    data["start_areas"]["hall"]["profiles"] = [
+        {"profile": "slow", "share": 0.6},
+        {"profile": "fast", "share": 0.4},
+    ]
+    engine, _ = to_engine_input(data)
+    validate_population(engine)
+    mix = engine["distributions"]["hall"]["parameters"]["population_mix"]
+    assert mix == [{"profile": "slow", "share": 60}, {"profile": "fast", "share": 40}]
+    groups = resolve_groups(mix, engine["population_profiles"])
+    assert [g["share"] for g in groups] == [60, 40]
+    assert groups[1]["v0_std"] == 0.2
+
+
+def test_profile_share_below_one_percent_is_rejected():
+    data = corridor(
+        agent_profiles={
+            name: {"radius": {"distribution": "constant", "mean": 0.2},
+                   "desired_speed": {"distribution": "constant", "mean": 1.2}}
+            for name in ("a", "b")
+        }
+    )
+    data["start_areas"]["hall"]["profiles"] = [
+        {"profile": "a", "share": 1000}, {"profile": "b", "share": 1}
+    ]
+    with pytest.raises(ScenarioFormatError) as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == "start_areas.hall.profiles[1].share"
+
+
+def test_editor_content_is_not_passed_on():
+    data = corridor(editor={"marker_xyz": {"colour": "red"}})
+    engine, wkt = to_engine_input(data)
+    assert "marker_xyz" not in repr(engine) + wkt
+    assert "editor" not in engine
+
+
+def test_separate_areas_of_one_target_point_to_plan_b():
+    data = corridor()
+    data["exits"]["main"]["areas"].append(
+        {"region": "floor", "boundary": [[0, 2], [1, 2], [1, 3], [0, 3]]}
+    )
+    with pytest.raises(ScenarioFormatError, match="plan B") as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == "exits.main"
+
+
+def test_touching_areas_are_merged_into_one_polygon():
+    data = corridor()
+    data["exits"]["main"]["areas"] = [
+        {"region": "floor", "boundary": [[18, 2], [19, 2], [19, 3], [18, 3]]},
+        {"region": "floor", "boundary": [[19, 2], [20, 2], [20, 3], [19, 3]]},
+    ]
+    engine, _ = to_engine_input(data)
+    merged = Polygon(engine["exits"]["main"]["coordinates"])
+    assert merged.equals(Polygon([[18, 2], [20, 2], [20, 3], [18, 3]]))
+
+
+def test_closed_route_is_rejected():
+    data = corridor(routes={"r": {"targets": ["desk"]}})
+    with pytest.raises(ScenarioFormatError, match="plan B") as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == "routes.r"
+
+
+def test_a_zone_sharing_an_id_with_a_target_is_rejected():
+    data = corridor(zones={"main": {"region": "floor", "speed_factor": 0.5}})
+    with pytest.raises(ScenarioFormatError) as excinfo:
+        to_engine_input(data)
+    assert excinfo.value.path == "zones.main"
+
+
+def test_input_document_is_left_untouched():
+    data = read_valid("waiting_corridor")
+    before = copy.deepcopy(data)
+    to_engine_input(data)
+    assert data == before
+
+
+def test_walkable_area_is_the_region_with_its_holes():
+    data = corridor()
+    data["geometry"]["regions"][0]["holes"] = [[[8, 1], [9, 1], [9, 2], [8, 2]]]
+    data["start_areas"]["hall"]["boundary"] = [[1, 1], [4, 1], [4, 4], [1, 4]]
+    _, wkt = to_engine_input(data)
+    area = shapely_wkt.loads(wkt)
+    assert area.area == pytest.approx(99.0)
+
+
+# --- runs the engine on the translation ------------------------------------
+
+
+def build_scenario(name):
+    engine, wkt = to_engine_input(read_valid(name))
+    settings = engine["config"]["simulation_settings"]
+    params = dict(settings["simulationParams"])
+    return Scenario(
+        raw=engine,
+        walkable_area_wkt=wkt,
+        model_type=params["model_type"],
+        seed=settings["baseSeed"],
+        sim_params=params,
+    )
+
+
+def waiting_seconds_at_desk(result):
+    df = result.trajectory_dataframe()
+    desk = Polygon([[9, 1], [11, 1], [11, 4], [9, 4]])
+    df["inside"] = contains_xy(desk, df["x"].to_numpy(), df["y"].to_numpy())
+    return df.groupby("id")["inside"].sum() / result.frame_rate
+
+
+def test_waiting_corridor_runs_to_the_exit():
+    pytest.importorskip("jupedsim")
+    result = run_scenario(build_scenario("waiting_corridor"), seed=1)
+    try:
+        assert result.success
+        assert result.total_agents == 10
+    finally:
+        result.cleanup()
+
+
+# The engine starts a route at the first stage after the start area only when
+# the start area's id begins with "jps-distributions_"
+# (simulation_init.build_agent_path_state, distribution_stages). Other ids
+# make agents skip the first waypoint of their route.
+@pytest.mark.xfail(strict=True, reason="engine skips the first waypoint for other ids")
+def test_agents_wait_at_the_desk():
+    pytest.importorskip("jupedsim")
+    result = run_scenario(build_scenario("waiting_corridor"), seed=1)
+    try:
+        seconds = waiting_seconds_at_desk(result)
+        assert len(seconds) == 10
+        assert (seconds >= 5.0).all()
+    finally:
+        result.cleanup()
+
+
+def test_two_windows_runs_with_all_arrivals():
+    pytest.importorskip("jupedsim")
+    scenario = build_scenario("two_windows")
+    result = run_scenario(scenario, seed=1)
+    try:
+        assert result.success
+        assert result.total_agents == 10
+    finally:
+        result.cleanup()
