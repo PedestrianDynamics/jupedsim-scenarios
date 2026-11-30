@@ -41,14 +41,30 @@ scenario and seed give other results than before; see "Changed".
 - Closed routes, which do not end in an exit, run: their agents start
   again at the first target until `max_time`. A scenario needs no exit
   if every start area has routes. A route may name a target more than
-  once.
+  once. Such a run that reaches `max_time` with only agents on closed
+  routes left has the status `completed` and counts as a success;
+  `metrics["all_evacuated"]` stays false.
 - An agent profile may set any per-agent field of the model, such as
   `time_gap`. Constant values and Gaussian means must lie in the
   model's range, checked at set-up with the path of the field; Gaussian
-  draws are clipped to that range.
+  draws are clipped to that range, each field on its own.
+- Each value has one place in the file. Model-level parameters go in
+  `model.parameters` and per-agent fields in `model.agent_defaults`; a
+  name in the other section is rejected with the section it belongs to.
+  A profile distribution holds `distribution`, `mean` and, for a
+  Gaussian, `std`, and no bounds. An exit can only be the last target of
+  a route, and an arrival window starts before `simulation.max_time`. A
+  radius or desired speed, in `model.agent_defaults` or as the mean of a
+  profile, must be above 0, and a start area's `profiles` lists at least
+  one profile.
+- `CollisionFreeSpeedModel` (`CollisionFreeSpeedModelV2` in 0.11.0)
+  takes the per-agent field `neighbor_repulsion_anisotropy` of JuPedSim
+  2.0. Without a value the library uses 0, the isotropic repulsion of
+  JuPedSim 1.4, and not JuPedSim's 0.5.
 - `Scenario.plot(region=...)` draws one region or connector. A scenario
-  of several floors is drawn as one panel per floor, and `plot()` then
-  returns a list of Axes; trajectories are split by region.
+  of several regions is drawn as one panel per region that is not a
+  connector (a landing gets its own panel), and `plot()` then returns a
+  list of Axes; trajectories are split by region.
 - `Scenario.regions`, `Scenario.start_areas`, `Scenario.seed` and
   `Scenario.model_type` as properties over the document,
   `Scenario.set_initial_count` and `Scenario.set_arrivals`.
@@ -80,13 +96,12 @@ scenario and seed give other results than before; see "Changed".
   waits are drawn per agent and visit, with a floor of 0.1 s.
 - A throughput limit queues agents first in, first out and lets one
   through at most every `1 / max_throughput` seconds, shared across the
-  target's areas. At an exit the agent is removed when it is let
-  through, so in a playback it can disappear up to about 0.3 m before
-  the exit area.
+  target's areas. At an exit the agent is removed where it stands when
+  it is let through, so in a playback it can disappear just before the
+  exit area (0.28 m in the one case we measured).
 - A zone multiplies each agent's own desired speed; where zones
   overlap, the factor furthest from 1 applies. Pre-movement holds an
-  agent at desired speed 0, and the pre-movement of an arrival counts
-  from its creation.
+  agent at desired speed 0.
 - An arrival that is not strict tries at most 8 positions per time step
   to find room; a strict one tries all.
 - If the initial agents of a start area do not fit at the first random
@@ -100,31 +115,18 @@ scenario and seed give other results than before; see "Changed".
   `ScenarioResult.visualise()` and in a sweep saved and loaded again.
   The same scenario and seed give the same table in a fresh process, in
   a reused one and in `run_sweep` with several workers.
-- A run that reaches `max_time` with only agents on closed routes left
-  has the status `completed` and counts as a success;
-  `metrics["all_evacuated"]` stays false.
 - `SweepResult.load` refuses a file saved by an earlier version, which
   lacks the agent id maps; run the sweep again.
-- `scale_agents` and `max_agents_for_start_area` accept scenarios with
-  several regions, closed routes or no exit. The placement check of
-  `scale_agents` places the agents as a run with the scenario's seed
-  does, so it accepts a count exactly when that run places it. The
-  capacity estimate takes the part of the start area inside its region.
+- The placement check of `scale_agents` places the agents as a run
+  with the scenario's seed does, so it accepts a count exactly when that
+  run places it.
 - `validate_agent_parameters(document)` checks a v3 document: every
   field of `model.agent_defaults` and of each profile must belong to the
   model and lie in its range, and for the generalized centrifugal force
-  model the effective `b_max` must not be below `b_min`. It raises
+  model the effective `b_max` must not be below `b_min` (compared by
+  their means). It raises
   `ScenarioFormatError` with the path. It no longer takes `model_type`
   and the settings.
-- Each value has one place in the file. Model-level parameters go in
-  `model.parameters` and per-agent fields in `model.agent_defaults`; a
-  name in the other section is rejected with the section it belongs to.
-  A profile distribution holds `distribution`, `mean` and, for a
-  Gaussian, `std`, and no bounds. An exit can only be the last target of
-  a route, and an arrival window starts before `simulation.max_time`. A
-  radius or desired speed, in `model.agent_defaults` or as the mean of a
-  profile, must be above 0, and a start area's `profiles` lists at least
-  one profile.
 - `pandas` and `pedpy` are no longer installed with the library. They
   are part of the `viz` extra: `pandas` for
   `ScenarioResult.trajectory_dataframe()` and `SweepResult.to_dataframe()`,
@@ -146,11 +148,9 @@ scenario and seed give other results than before; see "Changed".
   Model parameters lose their prefixes (`gcfm_`, `sfm_`, `v2_`, `wd_`,
   ...); `set_model_params` takes the names of the current model, for
   example `time_gap`, and raises `TypeError` for any other name.
-- `CollisionFreeSpeedModel` (`CollisionFreeSpeedModelV2` in 0.11.0) has
-  a per-agent field `neighbor_repulsion_anisotropy`. It defaults to 0,
-  the isotropic repulsion of JuPedSim 1.4, and not to JuPedSim's 0.5.
-  Without a value for the neighbor repulsion it uses the library
-  default (2.6) instead of the JuPedSim 1.4 default (8.0).
+- `CollisionFreeSpeedModel` (`CollisionFreeSpeedModelV2` in 0.11.0)
+  without a value for the neighbor repulsion uses the library default
+  (2.6) instead of the JuPedSim 1.4 default (8.0).
 - `load_scenario` reads a `scenario.json` file, a directory holding one,
   or a ZIP archive holding one, and validates it. `save_scenario`
   validates the scenario and writes `scenario.json`: a path ending in
@@ -224,8 +224,7 @@ scenario and seed give other results than before; see "Changed".
   project, stays on an earlier release until it runs scenarios with
   `run_scenario`. `sample_flow_arrival` and
   `sample_flow_arrival_with_profile` stay importable from
-  `jupedsim_scenarios`; `create_agent_state` is now in
-  `jupedsim_scenarios.agent_parameters`.
+  `jupedsim_scenarios`.
 - `validate_population`, `attach_population_groups`, `MIX_KEY` and
   `SUPPORTED_DISTRIBUTIONS` of `jupedsim_scenarios.population`.
 - `AgentParameterError`. Agent parameters outside their range raise
@@ -259,9 +258,6 @@ scenario and seed give other results than before; see "Changed".
 - A run that ends with declared arrivals not created reports status
   `timeout` and no success. Before, it reported `completed` once the
   created agents had left.
-- `ScenarioRunner.result()` called during a run writes the rows JuPedSim's
-  HDF5 writer still buffers, so the trajectory holds every recorded
-  frame.
 - Arrivals in a scenario without routes were not created, and the run
   was reported as completed with zero agents. They are now created and
   head for the exit with the lowest travel time.
@@ -277,8 +273,8 @@ scenario and seed give other results than before; see "Changed".
 - Pre-movement works without the web app. The sampler was imported from
   a module that only the web app has; it is now part of the library.
 - A strict arrival window stops the run with an error when one of its
-  arrivals cannot be created at its due time. Before, `strict` had no
-  effect.
+  arrivals cannot be created at its due time. Before, `strict_spawning`
+  was passed on but had no effect.
 - A blocked arrival of a window that is not strict is created as soon
   as the start area has room, also after its window has ended.
 - A window is no longer rejected at set-up for its arrival rate unless it

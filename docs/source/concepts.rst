@@ -83,8 +83,9 @@ into a before/after view of a run:
   ``TrajectoryData``) and draws the agent paths from a completed run
   on top of the plan. Use ``show_trajectories=False`` to force it off.
 
-A scenario of several floors is drawn as one panel per floor, each
-connector on the panel of the floor it starts from, and ``plot()`` then
+A scenario of several regions is drawn as one panel per region that is
+not a connector (so a landing gets its own panel), each connector on the
+panel of the region it starts from, and ``plot()`` then
 returns a list of Axes instead of one. ``region=`` draws a single region
 or connector on one Axes. Trajectories are split by region, so for
 several floors pass the ``ScenarioResult`` of the run.

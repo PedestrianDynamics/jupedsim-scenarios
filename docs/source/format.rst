@@ -31,8 +31,9 @@ Conventions
 - Ids and order are part of the scenario. The random draws of a start
   area are seeded from the scenario seed and its id, so renaming a start
   area changes its agents. Agents are numbered in the order they are
-  created, start area by start area, and waiting times are drawn per
-  agent number, so reordering start areas can change the run too.
+  created: the initial agents start area by start area, then the
+  arrivals as they come. Waiting times are drawn per agent number, so
+  reordering start areas can change the run too.
 
 Top-level keys
 ==============
@@ -299,13 +300,17 @@ effective ``b_max`` must not be below ``b_min``. A value that breaks
 these rules stops the set-up of the run with a
 :py:class:`~jupedsim_scenarios.ScenarioFormatError` whose path names the
 field, for example ``agent_profiles.adult.time_gap``. Gaussian draws of
-such a field are clipped to the model's range, so a valid file does not
-fail at random. ``profiles: []`` on a start area is rejected.
+such a field are clipped, each field on its own, to the model's range for
+that field. The pair ``b_min`` and ``b_max`` is checked by its means
+only, so two gaussians whose ranges overlap can still draw a ``b_max``
+below ``b_min`` for one agent; that run stops when the agent is
+created. ``profiles: []`` on a start area is rejected.
 
 The range of ``radius`` and ``desired_speed`` is checked later: a
 constant value that JuPedSim does not accept, for example a desired
 speed above 10 m/s, stops the run when the first agent is created, with
-the start area as the path.
+the path ``start_areas.<id>`` for an initial agent and
+``start_areas.<id>.arrivals`` for an arrival.
 
 ``exits``
 =========
@@ -341,9 +346,10 @@ enters an exit with a limit stops where it entered and joins one queue,
 first in, first out. Agents are let through in that order, at most one
 every ``1 / max_throughput`` seconds; an agent that finds the queue empty
 and the last release long enough ago goes through at once. At an exit the
-agent is removed when it is let through, so in a playback it can
-disappear up to about 0.3 m before the exit area, where the queue pushed
-it.
+agent is removed when it is let through, where it stands. The queue can
+push an agent a little out of the exit area, so in a playback it can
+disappear just before the area; in the one case we measured, 0.28 m
+before it.
 
 ``waypoints``
 =============
@@ -619,9 +625,10 @@ keeps its positions. If all five fall short, the set-up stops with a
 :py:func:`~jupedsim_scenarios.max_agents_for_start_area` estimates how
 many agents a start area holds: the part of the start area inside its
 region, divided by the area of one agent's disc, times a packing factor
-of 0.5. :py:meth:`~jupedsim_scenarios.Scenario.scale_agents` checks a
-scaled count against this estimate and then places the agents as a run
-with the scenario's seed would. The estimate is a rule of thumb, not a
+of 0.5. For each start area with an initial ``number`` and no arrivals,
+:py:meth:`~jupedsim_scenarios.Scenario.scale_agents` checks the scaled
+count against this estimate and, where the count changes, places the
+agents as a run with the scenario's seed would. The estimate is a rule of thumb, not a
 promise: in a narrow start area random placement can fit fewer agents
 than the estimate says. Only the placement decides, and only for the
 seed it used.
@@ -737,8 +744,17 @@ throughput limit or closed routes change results.
 What does not run, and known limits
 -----------------------------------
 
-Every valid file runs. What the library does not do, or does in a way
-worth knowing:
+No valid file is refused as unsupported. The set-up checks described
+above can still stop a run: a share below 1 %, a density that gives no
+agents, a strict window denser than one arrival per time step, initial
+agents that cannot be placed, a radius or desired speed outside
+JuPedSim's range, or a geometry with walkable parts no path reaches.
+What the library does not do, or does in a way worth knowing:
+
+- For ``GeneralizedCentrifugalForceModel``, gaussian ``b_min`` and
+  ``b_max`` in one profile are clipped each on its own and checked only
+  by their means; a draw with ``b_max`` below ``b_min`` stops the run
+  when that agent is created.
 
 - :py:meth:`~jupedsim_scenarios.ScenarioResult.visualise` refuses a
   scenario with several regions; use

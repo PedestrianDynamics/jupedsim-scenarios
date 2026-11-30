@@ -318,7 +318,9 @@ This run contains 80 agents: 50 at the start and 15 in each window.
 - *Decided during implementation:* a constant value or Gaussian mean of a
   per-agent model field must lie in the model's range (error at set-up
   with the field's path), and Gaussian draws are clipped to that range,
-  so that a valid document does not fail at random.
+  each field on its own, so that a single field does not fail at random.
+  The GCFM pair `b_min`/`b_max` is compared by its means only; two
+  gaussians whose ranges overlap can still fail when an agent is created.
 
 ### Model
 

@@ -219,8 +219,8 @@ result.visualise(save_path="run.html")  # write a self-contained interactive pag
 
 `Scenario.plot()` returns a matplotlib `Axes`; pass `ax=` to draw into an
 existing figure, or `show_routes=False` / `show_trajectories=` to control
-overlays. A scenario of several floors gets one panel per floor and a list
-of `Axes`; `region=` draws one region. `ScenarioResult.visualise()` returns a
+overlays. A scenario of several regions gets one panel per region that is
+not a connector (a landing gets its own) and a list of `Axes`; `region=` draws one region. `ScenarioResult.visualise()` returns a
 `plotly.graph_objects.Figure` that renders inline in Jupyter — just make it
 the last line of a cell. Frames are subsampled automatically for long runs;
 override with `every_nth_frame`. It does not support scenarios of several
