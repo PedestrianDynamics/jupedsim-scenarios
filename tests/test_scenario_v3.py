@@ -300,6 +300,10 @@ def test_old_names_are_gone(corridor_v3, name):
 
 def test_waiting_corridor_agents_wait(corridor_v3):
     pytest.importorskip("jupedsim")
+    # Each agent stays its whole wait inside the desk with isotropic
+    # repulsion in this crowd; with JuPedSim's anisotropy 0.5 one agent of
+    # ten waits at the desk's edge, held back by the agents already in it.
+    corridor_v3.raw["model"].setdefault("agent_defaults", {})["neighbor_repulsion_anisotropy"] = 0.0
     result = run_scenario(corridor_v3, seed=1)
     try:
         df = result.trajectory_dataframe()

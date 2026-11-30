@@ -7,6 +7,11 @@ JuPedSim 2.0 targets. We ran every v3 scenario of the repository on both;
 the maintainer read this comparison before the native engine became the
 only one (commit `d7259cd`).
 
+All numbers below were measured while the library's fallback for
+`neighbor_repulsion_anisotropy` of `CollisionFreeSpeedModel` was 0; it is
+now JuPedSim's 0.5, so scenarios on that model that do not set the field
+(all but `faster-is-slower`, which sets 0.5) give other numbers today.
+
 ## What we compared and how
 
 - Commit `8ec57ba` with the comparison script of the commit after it

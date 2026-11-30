@@ -50,8 +50,8 @@ PER_AGENT_FIELDS: dict[str, dict[str, tuple[tuple[str, ...], float]]] = {
         "range_neighbor_repulsion": (("range_neighbor_repulsion",), 0.1),
         "strength_geometry_repulsion": (("v2_strength_geometry_repulsion",), 5.0),
         "range_geometry_repulsion": (("v2_range_geometry_repulsion",), 0.02),
-        # 0 keeps the isotropic repulsion the other V2 defaults were chosen for.
-        "neighbor_repulsion_anisotropy": (("v2_neighbor_repulsion_anisotropy",), 0.0),
+        # JuPedSim's own default (CollisionFreeSpeedModelState).
+        "neighbor_repulsion_anisotropy": (("v2_neighbor_repulsion_anisotropy",), 0.5),
     },
     "CollisionFreeSpeedModelV3": {
         field: ((f"v3_{field}",), default) for field, default in _V3_AGENT_DEFAULTS.items()

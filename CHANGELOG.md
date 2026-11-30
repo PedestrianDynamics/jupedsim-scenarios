@@ -59,8 +59,7 @@ scenario and seed give other results than before; see "Changed".
   one profile, each once.
 - `CollisionFreeSpeedModel` (`CollisionFreeSpeedModelV2` in 0.11.0)
   takes the per-agent field `neighbor_repulsion_anisotropy` of JuPedSim
-  2.0. Without a value the library uses 0, the isotropic repulsion of
-  JuPedSim 1.4, and not JuPedSim's 0.5.
+  2.0. Without a value the library uses JuPedSim's own default, 0.5.
 - `Scenario.plot(region=...)` draws one region or connector. A scenario
   of several regions is drawn as one panel per region that is not a
   connector (a landing gets its own panel), and `plot()` then returns a
@@ -92,6 +91,15 @@ scenario and seed give other results than before; see "Changed".
   difference comes from that. When the flow through an opening
   matters, model the door as a gap in the wall with the exit area behind
   it (5.5 agents/s in the same room), or set `max_throughput`.
+- `CollisionFreeSpeedModel` uses JuPedSim's default 0.5 for
+  `neighbor_repulsion_anisotropy` when a scenario does not set it,
+  instead of 0 (the isotropic repulsion of JuPedSim 1.4): neighbours
+  in front repel more than those beside. Results of every scenario on
+  this model that does not set the field change. A scenario converted
+  with `scripts/convert_legacy_scenario.py` does not get the field
+  either, so it runs with 0.5; set
+  `model.agent_defaults.neighbor_repulsion_anisotropy` to 0 for the
+  repulsion it had before.
 - A start area without routes sends each agent to the exit with the
   lowest travel time from where it is created. Before, an agent went
   through every waypoint with a behaviour, in file order, and then to

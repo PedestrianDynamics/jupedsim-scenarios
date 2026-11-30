@@ -15,7 +15,7 @@
   },
   "collisionfreespeedmodelv2": {
     "dt": 0.01,
-    "hash": "fe225377dbc2dfd2925c6d1b1f59529dec8c03bf5e2fbff906f51a79e49e38fa",
+    "hash": "ae82a0d303537f367f8390693162cc9a0dbfe1fbe7687d4d7b29e0285da63124",
     "model_type": "CollisionFreeSpeedModelV2",
     "seed": 42,
     "time_to_all_arrived": 14.76
@@ -29,7 +29,7 @@
   },
   "exit_by_travel_time": {
     "dt": 0.01,
-    "hash": "ce5f46195d01c6bcdadde2d347756e7b06c1e7a056c00e689937affeb5655f8f",
+    "hash": "7b8a37734ccdc24a255ad390c47063a77e2859b63eb4b6f42d5e23d579a55cff",
     "model_type": "CollisionFreeSpeedModel",
     "seed": 42,
     "time_to_all_arrived": 28.8
@@ -57,14 +57,14 @@
   },
   "staircase": {
     "dt": 0.01,
-    "hash": "27eca723b28459eecdbf1ae5bc2ec19ef93dd06100ddec36037d9060f9ad91e6",
+    "hash": "5e8a50167ea09d25cba8928e3b8efca7ee6d331f5e64e4a9b9f863362bc45516",
     "model_type": "CollisionFreeSpeedModel",
     "seed": 42,
-    "time_to_all_arrived": 235.26
+    "time_to_all_arrived": 239.82
   },
   "two_windows_initial": {
     "dt": 0.01,
-    "hash": "9d5c392a70fdac11b9ab4a358c11dbcdf307eb665e2a21a462e4b54c3958d1b2",
+    "hash": "b46785ecefc75cadccfe33a734ee861cf236d19b7d1d76231b63e8959741d94f",
     "seed": 42,
     "time_to_all_arrived": 83.33
   },

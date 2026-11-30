@@ -279,7 +279,12 @@ def test_waiting_corridor_runs_to_the_exit():
 
 
 def test_agents_wait_at_the_desk():
-    result = run_scenario(build_scenario("waiting_corridor"), seed=1)
+    # Each agent stays its whole wait inside the desk with isotropic
+    # repulsion in this crowd; with JuPedSim's anisotropy 0.5 one agent of
+    # ten waits at the desk's edge, held back by the agents already in it.
+    data = read_valid("waiting_corridor")
+    data["model"].setdefault("agent_defaults", {})["neighbor_repulsion_anisotropy"] = 0.0
+    result = run_scenario(Scenario(raw=data), seed=1)
     try:
         seconds = waiting_seconds_at_desk(result)
         assert len(seconds) == 10
