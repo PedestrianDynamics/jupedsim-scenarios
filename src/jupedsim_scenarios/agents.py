@@ -63,10 +63,23 @@ def stream_seed(seed: int, area_id: str, purpose: str) -> int:
     return (seed + zlib.crc32(f"{area_id}:{purpose}".encode())) % (2**31)
 
 
-def _placed_count(error: AgentNumberError) -> int:
-    """How many agents the failed placement of ``error`` could place."""
+def _placed_count(error: AgentNumberError) -> int | None:
+    """How many agents the failed placement of ``error`` could place, if it says."""
     found = re.search(r"Only (\d+) of", str(error.message))
-    return int(found.group(1)) if found else 0
+    return int(found.group(1)) if found else None
+
+
+def _not_placed(placed: list[int | None], number: int) -> str:
+    """The message for a start area whose ``number`` agents did not fit.
+
+    ``placed`` holds what each try placed, ``None`` where JuPedSim's error
+    did not say; the count is left out if no try said.
+    """
+    advice = "enlarge the start area or lower the number of agents"
+    known = [count for count in placed if count is not None]
+    if not known:
+        return f"the {number} agents could not be placed; {advice}"
+    return f"only {max(known)} of {number} agents could be placed; {advice}"
 
 
 def _check_range(path: str, model_type: str, field: str, value: float) -> None:
@@ -273,7 +286,7 @@ class StartArea:
 
     def _place_initial(self, number: int, radius: float) -> list:
         """Random placements from further seeds until one places every agent."""
-        placed = 0
+        placed: list[int | None] = []
         for attempt in range(_PLACEMENT_TRIES):
             purpose = "placement" if attempt == 0 else f"placement:{attempt}"
             try:
@@ -281,11 +294,8 @@ class StartArea:
                     self._spawn_area, number, 2 * radius, radius, self._stream(purpose)
                 )
             except AgentNumberError as error:
-                placed = max(placed, _placed_count(error))
-        raise ValueError(
-            f"only {placed} of {number} agents could be placed; "
-            "enlarge the start area or lower the number of agents"
-        )
+                placed.append(_placed_count(error))
+        raise ValueError(_not_placed(placed, number))
 
     def initial_draws(self, number: int) -> list[Draw]:
         rng = np.random.RandomState(self._stream("profiles"))

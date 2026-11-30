@@ -6,10 +6,11 @@ import copy
 
 import pytest
 from format_helpers import read_valid
+from jupedsim.distributions import AgentNumberError
 from shapely import contains_xy
 from shapely.geometry import Polygon
 
-from jupedsim_scenarios import Scenario, ScenarioRunner, run_scenario
+from jupedsim_scenarios import Scenario, ScenarioRunner, agents, run_scenario
 from jupedsim_scenarios.agents import _sampling_params
 from jupedsim_scenarios.format_v3 import MODEL_TYPES, ScenarioFormatError
 from jupedsim_scenarios.model import _MODEL_BUILDERS, ENGINE_MODEL_NAMES, _translate_model
@@ -80,6 +81,20 @@ def test_too_many_agents_name_the_start_area():
         Exception, match=r"start_areas\.hall: only \d+ of 500 agents could be placed"
     ):
         run_scenario(Scenario(raw=data), seed=1)
+
+
+def test_a_placement_error_without_a_count_names_no_count(monkeypatch):
+    def refuse(*args, **kwargs):
+        raise AgentNumberError("JuPedSim could not place the agents")
+
+    monkeypatch.setattr(agents, "_distribute_positions_by_number", refuse)
+    with pytest.raises(ScenarioFormatError) as excinfo:
+        run_scenario(Scenario(raw=read_valid("waiting_corridor")), seed=1)
+
+    assert str(excinfo.value) == (
+        "start_areas.hall: the 10 agents could not be placed; "
+        "enlarge the start area or lower the number of agents"
+    )
 
 
 def test_a_start_area_and_a_zone_may_share_an_id():
