@@ -46,8 +46,9 @@ result.cleanup()
 ```
 
 `result.trajectory_dataframe()` returns the trajectory as a pandas
-DataFrame. pandas is not installed with the library; it comes with the
-`viz` extra:
+DataFrame with the columns `frame, id, x, y, z, region`; agent ids are
+1..N in the order the agents of the run were created. pandas is not
+installed with the library; it comes with the `viz` extra:
 
 ```bash
 pip install "jupedsim-scenarios[viz]"
@@ -218,9 +219,12 @@ result.visualise(save_path="run.html")  # write a self-contained interactive pag
 
 `Scenario.plot()` returns a matplotlib `Axes`; pass `ax=` to draw into an
 existing figure, or `show_routes=False` / `show_trajectories=` to control
-overlays. `ScenarioResult.visualise()` returns a `plotly.graph_objects.Figure`
-that renders inline in Jupyter — just make it the last line of a cell. Frames
-are subsampled automatically for long runs; override with `every_nth_frame`.
+overlays. A scenario of several floors gets one panel per floor and a list
+of `Axes`; `region=` draws one region. `ScenarioResult.visualise()` returns a
+`plotly.graph_objects.Figure` that renders inline in Jupyter — just make it
+the last line of a cell. Frames are subsampled automatically for long runs;
+override with `every_nth_frame`. It does not support scenarios of several
+regions yet.
 
 See [`02_visualisation`](examples/howtos/02_visualisation.ipynb) for a full
 walkthrough.

@@ -28,8 +28,11 @@ Conventions
   regions and connectors.
 - Unknown keys are an error everywhere except inside ``editor``.
 - Numbers are finite: ``NaN`` and ``Infinity`` are rejected.
-- The order of the entries is part of the scenario. Reordering start
-  areas, exits or waypoints changes the random streams, and so the run.
+- Ids and order are part of the scenario. The random draws of a start
+  area are seeded from the scenario seed and its id, so renaming a start
+  area changes its agents. Agents are numbered in the order they are
+  created, start area by start area, and waiting times are drawn per
+  agent number, so reordering start areas can change the run too.
 
 Top-level keys
 ==============
@@ -289,10 +292,20 @@ required where they apply, and no other key is allowed. The mean of a
 A field a profile leaves out comes from ``model.agent_defaults``. A
 profile whose ``radius`` or ``desired_speed`` is neither in the profile
 nor in ``agent_defaults`` is rejected when the scenario runs. A profile
-may also set a per-agent field of the model, such as ``time_gap``; its
-mean must lie in the range the model accepts, and for
-``GeneralizedCentrifugalForceModel`` the effective ``b_max`` must not be
-below ``b_min``.
+may also set any per-agent field of the model, such as ``time_gap`` (see
+the table above). Its mean, or its value for a constant, must lie in the
+range the model accepts, and for ``GeneralizedCentrifugalForceModel`` the
+effective ``b_max`` must not be below ``b_min``. A value that breaks
+these rules stops the set-up of the run with a
+:py:class:`~jupedsim_scenarios.ScenarioFormatError` whose path names the
+field, for example ``agent_profiles.adult.time_gap``. Gaussian draws of
+such a field are clipped to the model's range, so a valid file does not
+fail at random. ``profiles: []`` on a start area is rejected.
+
+The range of ``radius`` and ``desired_speed`` is checked later: a
+constant value that JuPedSim does not accept, for example a desired
+speed above 10 m/s, stops the run when the first agent is created, with
+the start area as the path.
 
 ``exits``
 =========
@@ -318,8 +331,19 @@ An object of exits, keyed by target id.
      - Throughput limit of the whole exit, shared by all its areas.
        Without it the exit has no limit.
 
+An exit may have several areas, also in different regions. JuPedSim
+makes them one target, and each agent walks to the area with the lower
+travel time from where it is.
+
 Two areas of one exit capped at 2 agents/s admit 2 agents/s in total.
-Doors that are metered independently are separate exits.
+Doors that are metered independently are separate exits. An agent that
+enters an exit with a limit stops where it entered and joins one queue,
+first in, first out. Agents are let through in that order, at most one
+every ``1 / max_throughput`` seconds; an agent that finds the queue empty
+and the last release long enough ago goes through at once. At an exit the
+agent is removed when it is let through, so in a playback it can
+disappear up to about 0.3 m before the exit area, where the queue pushed
+it.
 
 ``waypoints``
 =============
@@ -354,6 +378,17 @@ one namespace, see :ref:`format-ids`.
 A waypoint has a ``waiting_time`` or a ``max_throughput``, not both. A
 waypoint is used only if a route names it.
 
+**Waiting.** The wait starts when the agent enters the waypoint. The
+agent then walks to a point inside the area it entered, chosen away from
+the points of the agents already waiting there, and stands there until
+its time is up; in an area too narrow for it, it stands where it
+entered. A constant wait is ``mean`` for every agent. A gaussian wait is
+drawn for each agent and each visit, so an agent that passes a waypoint
+twice draws twice; draws below 0.1 s are used as 0.1 s.
+
+**Throughput limit.** Agents queue as at an exit with a limit (see
+``exits``); an agent let through goes on to the next target of its route.
+
 ``zones``
 =========
 
@@ -381,6 +416,11 @@ An object of zones, keyed by zone id.
      - outline
      - no
      - The zone's area. Without it the zone covers the whole region.
+
+Inside a zone an agent walks at its own desired speed times the zone's
+factor. Where zones overlap, the factor furthest from 1 applies, not
+their product. A zone on a connector, for example a stair, acts only on
+the agents on that connector.
 
 ``start_areas``
 ===============
@@ -439,7 +479,10 @@ and a desired speed of 1.2 m/s.
 
 Shares and weights are relative. When the scenario runs, the shares of
 one start area are turned into whole percentages that total 100, by
-largest remainder; a share that comes to less than 1 % is rejected.
+largest remainder; a share that comes to less than 1 % is rejected. The
+initial agents are split by these percentages, again by largest
+remainder. Each arrival draws its profile by share on its own, so the
+arrivals of a short window need not match the shares exactly.
 
 ``premovement`` has these fields:
 
@@ -529,7 +572,11 @@ Outside every window there are no arrivals. Two windows of five agents,
 
 An arrival is created at the first time step at or after its due time
 at which the start area has room. At most one agent per start area is
-created in a time step. A blocked arrival waits, also after its window
+created in a time step. To find room, an arrival that is not strict tries
+at most 8 positions in a time step; a strict arrival tries every
+position the start area has. In a crowded start area an arrival can
+therefore come a few steps later than a free position would allow. A
+blocked arrival waits, also after its window
 has ended; the arrivals behind it keep their due times. An arrival that
 is still waiting when the run reaches ``max_time`` is not created. The
 result then counts only the agents that were created, reports the status
@@ -558,25 +605,56 @@ walkable area of its region, holes excluded. The number of agents is
 density that gives no agents is rejected when the scenario runs. Radius
 and wall clearance apply when the agents are placed.
 
+Placing the initial agents
+--------------------------
+
+The initial agents of a start area are placed at random, at least one
+agent diameter apart and one radius away from walls. If a placement
+cannot fit all of them, the library tries again with up to four further
+seeds derived from the run's seed; a seed whose first placement works
+keeps its positions. If all five fall short, the set-up stops with a
+:py:class:`~jupedsim_scenarios.ScenarioFormatError` at
+``start_areas.<id>`` that says how many of the agents could be placed.
+
+:py:func:`~jupedsim_scenarios.max_agents_for_start_area` estimates how
+many agents a start area holds: the part of the start area inside its
+region, divided by the area of one agent's disc, times a packing factor
+of 0.5. :py:meth:`~jupedsim_scenarios.Scenario.scale_agents` checks a
+scaled count against this estimate and then places the agents as a run
+with the scenario's seed would. The estimate is a rule of thumb, not a
+promise: in a narrow start area random placement can fit fewer agents
+than the estimate says. Only the placement decides, and only for the
+seed it used.
+
 Pre-movement
 ------------
 
 A start area's ``premovement`` applies to its initial agents and to its
-arrivals. An agent stands still until its pre-movement time has passed.
-The clock of an initial agent starts at time zero; the clock of an
-arrival starts when the arrival is created.
+arrivals. Until its pre-movement time has passed, an agent's desired
+speed is 0. It does not walk, but under a force-based model such as
+``SocialForceModel`` its neighbours can still push it. The clock of an
+initial agent starts at time zero; the clock of an arrival starts when
+the arrival is created.
 
 Routes and exit choice
 ----------------------
 
+Every exit and every waypoint a route names becomes a JuPedSim target.
 An agent draws one of its start area's routes by weight when it is
-created, and visits the route's targets in order. A start area without
-``routes`` sends each agent to the exit nearest to where it is created,
-measured in a straight line.
+created, and visits the route's targets in order; JuPedSim guides it to
+each target by travel time, across regions and connectors. A route may
+name a target more than once.
+
+A start area without ``routes`` sends each agent to the exit with the
+lowest travel time from where the agent is created. This is the walking
+time along the floor field, not the straight-line distance: an exit
+behind a wall, or one floor up, can be a long walk away.
 
 A route may be closed, that is, end in a waypoint rather than an exit.
-Such a run would end at ``max_time``. The library does not run closed
-routes yet, see :ref:`format-what-runs`.
+An agent on a closed route starts again at its first target when it has
+visited the last, waiting or queueing at every visit, until the run
+reaches ``max_time``. A scenario needs no exit if every start area has
+routes.
 
 A waypoint that no route names is not used.
 
@@ -594,42 +672,98 @@ A scenario on several levels: JuPedSim's staircase example, with two
 floors, a stairwell hole, a landing and two stair runs. Each connector
 edge is an edge of a boundary or a hole. The point ``(8, 9)`` splits
 the stairwell side, so each stair run has an edge of its own. The start
-area holds 50 agents at time zero and two arrival windows of 15. The
-library validates this file but does not run it yet.
+area holds 50 agents at time zero and two arrival windows of 15. Every
+agent walks from ``upper`` over ``stair_upper``, ``landing`` and
+``stair_lower`` to ``ground`` and leaves by ``street``; the how-to
+:doc:`notebooks/howtos/13_staircase` runs it.
 
 .. literalinclude:: ../../tests/format/valid/staircase.json
    :language: json
 
+What a run gives
+================
+
+Trajectory
+----------
+
+:py:meth:`~jupedsim_scenarios.ScenarioResult.trajectory_dataframe` has
+the columns ``frame, id, x, y, z, region``, for every scenario, also one
+of a single region. ``region`` is the v3 id of the region or connector
+the agent is in, and ``z`` its height there. The table covers all
+regions.
+
+Agent ids are 1, 2, 3, ... in the order in which the agents of this run
+were created, initial agents first. They count per run, not per
+process, so the same scenario with the same seed gives the same table in
+a fresh process, in a process that ran other scenarios before, and in
+:py:func:`~jupedsim_scenarios.run_sweep` with several workers. A sweep
+saved with :py:meth:`~jupedsim_scenarios.SweepResult.save` keeps these
+ids; :py:meth:`~jupedsim_scenarios.SweepResult.load` refuses a file
+saved by a version without them.
+
+Status
+------
+
+``result.metrics["status"]`` is one of:
+
+- ``completed``: every declared agent was created and left, or the run
+  reached ``max_time`` with only agents on closed routes left and no
+  arrival outstanding. A closed-route run that reaches ``max_time`` is
+  therefore ``completed`` and a success, but
+  ``metrics["all_evacuated"]`` stays false.
+- ``timeout``: the run reached ``max_time`` with an agent left on a
+  route that ends in an exit, or with arrivals not created.
+- ``incomplete``: :py:meth:`~jupedsim_scenarios.ScenarioRunner.result`
+  was called before the run ended.
+
+Results of earlier releases
+---------------------------
+
+Earlier releases ran on JuPedSim 1.4 and steered each agent to a point
+of its next target. Now every exit and waypoint is a JuPedSim 2.0
+target, and the agents follow routes to the targets' areas. The same
+scenario and seed therefore give other trajectories and other times than
+before. ``docs/dev/2026-11-29-engine-comparison.md`` in the repository
+compares the two ways of routing, both on JuPedSim 2.0, on the scenarios
+of the repository with four seeds each: apart from the faster-is-slower
+example (+12.0 % in mean evacuation time on four seeds, +6.4 % on
+twenty), every scenario differs by less than 10 %. Each of those
+scenarios has one exit, no throughput limit and no closed route, so the
+comparison does not show how exit choice by travel time, the queue at a
+throughput limit or closed routes change results.
+
 .. _format-what-runs:
 
-What runs today
-===============
+What does not run, and known limits
+-----------------------------------
 
-The format describes more than the library runs. The following
-scenarios are valid files, and :py:func:`~jupedsim_scenarios.validate`
-accepts them, but the library rejects them when they are run:
+Every valid file runs. What the library does not do, or does in a way
+worth knowing:
 
-- several regions, or any connector;
-- a scenario without an exit;
-- a route that does not end in an exit (a closed route);
-- a route that names one target twice;
-- an exit or waypoint whose areas are separate, that is, whose union is
-  not one polygon without holes.
-
-The library does not support these scenarios yet. Running one stops
-with a :py:class:`~jupedsim_scenarios.ScenarioFormatError` whose message
-names the entry and the feature, followed by "not supported yet". For
-the staircase above the message is::
-
-   geometry: several regions and connectors are not supported yet
-
-Known limits of what does run:
-
+- :py:meth:`~jupedsim_scenarios.ScenarioResult.visualise` refuses a
+  scenario with several regions; use
+  :py:meth:`~jupedsim_scenarios.Scenario.plot` with ``trajectories=``.
+- :py:attr:`~jupedsim_scenarios.Scenario.walkable_polygon` is defined
+  for a scenario of one region only; for several, use
+  :py:attr:`~jupedsim_scenarios.Scenario.regions`.
+  ``ScenarioResult.walkable_polygon`` is the union of all regions in the
+  plane, which is not a walkable area for PedPy when floors lie on top of
+  each other.
+- At most one arrival per start area is created in a time step.
 - An arrival with a pre-movement time stands in its start area until
   that time has passed. Agents waiting there take room from later
-  arrivals, so a strict window can fail for lack of room.
-- At most one arrival per start area is created in a time step.
+  arrivals, so a strict window can fail for lack of room. A strict
+  window that fails stops the run with a ``RuntimeError`` during the
+  run, not at set-up.
 - A waiting time without ``std`` uses 0.
+- An agent that waits at its hold point moves back and forth by a small
+  distance in every time step. Evacuation times do not change, but a
+  speed computed frame by frame from the trajectory shows these agents
+  as walking. We do not know the cause yet.
+- With ``CollisionFreeSpeedModel`` and its relatives a narrow door can
+  clog for good: agents form an arch in front of it in which every
+  agent's admissible speed is 0, and the run goes on to ``max_time``.
+  See the faster-is-slower cookbook notebook.
 
 .. _format-old-files:
 
