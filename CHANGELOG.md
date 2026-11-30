@@ -88,8 +88,9 @@ scenario and seed give other results than before; see "Changed".
   Those scenarios have one exit each and no throughput limit or closed
   route. Measured after the comparison, a 500-agent room with a 4 m exit
   area set directly into its wall evacuates in 65 s against 92 s, about
-  30 % faster (9.3 against 6.2 agents/s): agents leave along the whole
-  exposed edge of such an area. When the flow through an opening
+  30 % faster (9.3 against 6.2 agents/s). Agents leave along the whole
+  exposed edge of such an area; we have not isolated how much of the
+  difference comes from that. When the flow through an opening
   matters, model the door as a gap in the wall with the exit area behind
   it (5.5 agents/s in the same room), or set `max_throughput`.
 - A start area without routes sends each agent to the exit with the
