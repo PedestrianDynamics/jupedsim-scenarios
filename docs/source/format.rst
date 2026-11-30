@@ -344,12 +344,18 @@ travel time from where it is.
 
 JuPedSim counts an agent as arrived when it stands in a 0.2 m floor-field
 cell whose centre lies in the area, and agents keep a little away from
-walls, so an exit or waypoint area whose part in its region is thinner
-than the largest agent radius of the scenario plus 0.35 m (0.55 m for the
-default radius of 0.2 m), and holds no such cell an agent can stand in,
-is handed to JuPedSim thickened by that depth on both sides of its thin
-direction, within its region; plots, checks and the summary use the area
-as drawn.
+walls. Let the threshold depth be the largest agent radius of the
+scenario plus 0.35 m (0.55 m for the default radius of 0.2 m). An exit or
+waypoint area whose part in its region is thinner than that, and holds
+no such cell an agent can stand in, is handed to JuPedSim swept by the
+threshold depth both ways across its thin direction, each part of it
+only as far as the first wall; plots, checks and the summary use the
+area as drawn. Agents therefore reach a thin area up to the threshold
+depth before its drawn edge: an agent created within that band of a thin
+exit leaves at once (keep start areas that far away, or draw the exit
+deeper), the wait at a thin waypoint starts there, and a thin limited
+exit removes its agents there. Areas at least the threshold depth deep
+are used as drawn.
 
 Two areas of one exit capped at 2 agents/s admit 2 agents/s in total.
 Doors that are metered independently are separate exits. An agent that
@@ -362,8 +368,9 @@ empty and the last release at least one interval ago goes through at
 once; a gate that stood idle saves up no releases. At an exit the
 agent is removed when it is let through, where it stands. The queue can
 push an agent a little out of the exit area, so in a playback it can
-disappear just before the area; in the one case we measured, 0.28 m
-before it.
+disappear just before the area (0.28 m before it in the one case we
+measured), and before a thin exit up to the threshold depth before its
+drawn edge (see above).
 
 ``waypoints``
 =============

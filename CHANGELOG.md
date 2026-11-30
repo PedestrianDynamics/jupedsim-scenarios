@@ -97,12 +97,15 @@ scenario and seed give other results than before; see "Changed".
   through every waypoint with a behaviour, in file order, and then to
   the exit nearest in a straight line. A waypoint is now used only by
   the routes that name it.
-- An exit or waypoint area thinner than the largest agent radius plus
-  0.35 m (0.55 m for the default radius), and holding no floor-field
-  cell an agent can stand in, is thickened by that depth across its thin
-  direction before JuPedSim gets it, so that agents can reach it:
-  JuPedSim tests arrival on its 0.2 m floor-field cells, and agents keep
-  a little away from walls. Plots and checks use the area as drawn.
+- An exit or waypoint area thinner than a threshold depth, the largest
+  agent radius plus 0.35 m (0.55 m for the default radius), and holding
+  no floor-field cell an agent can stand in, is swept by that depth
+  across its thin direction, each part only as far as the first wall,
+  before JuPedSim gets it, so that agents can reach it: JuPedSim tests
+  arrival on its 0.2 m floor-field cells, and agents keep a little away
+  from walls. Agents then arrive up to that depth before the drawn edge:
+  one created in that band of a thin exit leaves at once. Plots and
+  checks use the area as drawn.
 - A wait starts when the agent enters the waypoint; the agent then
   stands at a point inside the area until its time is up. Gaussian
   waits are drawn per agent and visit, with a floor of 0.1 s.
@@ -111,8 +114,9 @@ scenario and seed give other results than before; see "Changed".
   shared across the target's areas, so the limit is met on average, also
   with a large `dt` or an interval shorter than `dt`; a gate that stood
   idle saves up no releases. At an exit the agent is removed where it
-  stands when it is let through, so in a playback it can disappear just before the
-  exit area (0.28 m in the one case we measured).
+  stands when it is let through, so in a playback it can disappear just
+  before the exit area (0.28 m in the one case we measured; up to the
+  threshold depth before a thin exit's drawn edge).
 - A zone multiplies each agent's own desired speed; where zones
   overlap, the factor furthest from 1 applies. Pre-movement holds an
   agent at desired speed 0.
