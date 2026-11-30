@@ -97,7 +97,7 @@ _V3_MIN_RANGE = Bound(0.01, None, False, False)
 
 # JuPedSim v1.4.2 CheckModelConstraint, plus library bounds for divisors and
 # quantities that cannot be negative. The cross-field GCFM rule
-# b_max >= b_min is not checked here.
+# b_max >= b_min is checked by agents.check_agent_fields.
 FIELD_BOUNDS: dict[str, dict[str, Bound]] = {
     "CollisionFreeSpeedModel": {
         "time_gap": _TIME_GAP,

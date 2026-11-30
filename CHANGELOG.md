@@ -98,7 +98,9 @@ earlier format are no longer loaded.
 
 - `validate_agent_parameters(document)` checks a v3 document: every
   field of `model.agent_defaults` and of each profile must belong to the
-  model and lie in its range, as at the set-up of a run, and it raises
+  model and lie in its range, and for the generalized centrifugal force
+  model the effective `b_max` must not be below `b_min`, as at the
+  set-up of a run. It raises
   `ScenarioFormatError` with the path. It no longer takes `model_type`
   and the settings, and a document of the old format raises the error
   loading gives.

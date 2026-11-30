@@ -205,7 +205,8 @@ All three fields are required.
      - object of numbers
      - no
      - Per-agent fields that apply to every agent, and the ``radius`` and
-       ``desired_speed`` used where a profile leaves them out.
+       ``desired_speed`` used where a profile leaves them out. A
+       ``radius`` or ``desired_speed`` here is positive.
 
 ``type`` is one of ``CollisionFreeSpeedModelTordeux2016``,
 ``CollisionFreeSpeedModel``, ``MotivationCollisionFreeSpeedModel``,
@@ -280,14 +281,18 @@ field to a distribution:
 
 A distribution has ``distribution`` (``"constant"`` or ``"gaussian"``)
 and ``mean``, and a Gaussian also has ``std`` (at least 0); all are
-required where they apply, and no other key is allowed. A Gaussian with
+required where they apply, and no other key is allowed. The mean of a
+``radius`` or ``desired_speed`` is positive. A Gaussian with
 ``std`` 0 gives every agent the mean. Gaussian draws are clipped to
 0.1–1.0 m for the radius and to 0.1–5.0 m/s for the desired speed.
 
 A field a profile leaves out comes from ``model.agent_defaults``. A
 profile whose ``radius`` or ``desired_speed`` is neither in the profile
-nor in ``agent_defaults`` is rejected when the scenario runs. See
-:ref:`format-what-runs` for fields other than these two.
+nor in ``agent_defaults`` is rejected when the scenario runs. A profile
+may also set a per-agent field of the model, such as ``time_gap``; its
+mean must lie in the range the model accepts, and for
+``GeneralizedCentrifugalForceModel`` the effective ``b_max`` must not be
+below ``b_min``.
 
 ``exits``
 =========
@@ -417,7 +422,7 @@ start areas.
      - array
      - no
      - The profiles the area mixes: ``{"profile": id, "share": x}`` with
-       a positive share.
+       a positive share; at least one.
    * - ``premovement``
      - object
      - no
@@ -609,8 +614,7 @@ accepts them, but the library rejects them when they are run:
 - a route that does not end in an exit (a closed route);
 - a route that names one target twice;
 - an exit or waypoint whose areas are separate, that is, whose union is
-  not one polygon without holes;
-- a profile field other than ``radius`` and ``desired_speed``.
+  not one polygon without holes.
 
 The library does not support these scenarios yet. Running one stops
 with a :py:class:`~jupedsim_scenarios.ScenarioFormatError` whose message

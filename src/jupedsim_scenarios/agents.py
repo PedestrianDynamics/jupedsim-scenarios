@@ -30,6 +30,7 @@ from shapely.geometry import Polygon
 from .agent_parameters import (
     FIELD_BOUNDS,
     OVERRIDES_KEY,
+    PER_AGENT_FIELDS,
     Bound,
     _bound_problem,
     create_agent_state,
@@ -54,6 +55,7 @@ from .premovement import sample_premovement
 _TRIES = 8
 # Random placements of an initial population, each from its own seed.
 _PLACEMENT_TRIES = 5
+GCFM = "GeneralizedCentrifugalForceModel"
 
 
 def stream_seed(seed: int, area_id: str, purpose: str) -> int:
@@ -92,11 +94,34 @@ def check_agent_fields(data: dict) -> None:
     A gaussian is checked by its mean; its draws are clipped to the range.
     """
     model_type = data["model"]["type"]
-    for field, value in data["model"].get("agent_defaults", {}).items():
+    defaults = data["model"].get("agent_defaults", {})
+    for field, value in defaults.items():
         _check_range(f"model.agent_defaults.{field}", model_type, field, value)
     for name, profile in data.get("agent_profiles", {}).items():
         for field, dist in profile.items():
             _check_profile_field(f"agent_profiles.{name}.{field}", model_type, field, dist)
+    if model_type == GCFM:
+        _check_b_pair(data, defaults)
+
+
+def _check_b_pair(data: dict, defaults: dict) -> None:
+    """GCFM's b_max is at least b_min, for agent_defaults and for every profile.
+
+    A field a profile leaves out comes from agent_defaults, else the model's
+    fallback; the error names the field of the entry that sets the pair.
+    """
+    fallback = {f: PER_AGENT_FIELDS[GCFM][f][1] for f in ("b_min", "b_max")}
+    base = {f: defaults.get(f, fallback[f]) for f in fallback}
+    entries = [("model.agent_defaults", base, defaults)]
+    for name, profile in data.get("agent_profiles", {}).items():
+        own = {f: profile[f]["mean"] for f in fallback if f in profile}
+        if own:
+            entries.append((f"agent_profiles.{name}", {**base, **own}, own))
+    for path, pair, own in entries:
+        if pair["b_max"] < pair["b_min"]:
+            field = "b_max" if "b_max" in own else "b_min"
+            message = f"b_max {pair['b_max']!r} is below b_min {pair['b_min']!r} of {GCFM}"
+            raise ScenarioFormatError(f"{path}.{field}", message)
 
 
 def validate_agent_parameters(data: dict) -> None:

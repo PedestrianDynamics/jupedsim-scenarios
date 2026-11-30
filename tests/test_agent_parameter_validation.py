@@ -13,7 +13,12 @@ import numpy as np
 import pytest
 from format_helpers import read_invalid, read_valid
 
-from jupedsim_scenarios import ScenarioFormatError, validate_agent_parameters
+from jupedsim_scenarios import (
+    Scenario,
+    ScenarioFormatError,
+    ScenarioRunner,
+    validate_agent_parameters,
+)
 
 TORDEUX = "CollisionFreeSpeedModelTordeux2016"
 CSM = "CollisionFreeSpeedModel"
@@ -51,6 +56,7 @@ SPEC_BOUNDS = [
     (GCFM, "a_v", 0, False, 10, False),
     (GCFM, "a_min", 0.1, False, 1, False),
     (GCFM, "b_min", 0.1, False, 1, False),
+    # b_max's lower edge is the effective b_min, tested on its own below.
     (GCFM, "b_max", None, False, 2, False),
     (SFM, "mass", 0, True, None, False),
     (SFM, "reaction_time", 0, True, None, False),
@@ -89,18 +95,26 @@ def _rejected(data: dict) -> ScenarioFormatError:
     return excinfo.value
 
 
+def _fields(model: str, field: str, value: float) -> dict:
+    """``field`` at ``value``; b_min's upper edge would trip b_max >= b_min."""
+    fields = {field: value}
+    if model == GCFM and field == "b_min":
+        fields["b_max"] = 2
+    return fields
+
+
 @pytest.mark.parametrize(("model", "field", "inside", "outside"), _edge_cases())
 def test_bounds_edges_of_agent_defaults(model, field, inside, outside):
-    validate_agent_parameters(_document(model, {field: inside}))
-    error = _rejected(_document(model, {field: outside}))
+    validate_agent_parameters(_document(model, _fields(model, field, inside)))
+    error = _rejected(_document(model, _fields(model, field, outside)))
     assert error.path == f"model.agent_defaults.{field}"
     assert "is outside" in str(error) and f"{field} of {model}" in str(error)
 
 
 @pytest.mark.parametrize(("model", "field", "inside", "outside"), _edge_cases())
 def test_bounds_edges_of_a_profile_mean(model, field, inside, outside):
-    validate_agent_parameters(_document(model, profile={field: inside}))
-    error = _rejected(_document(model, profile={field: outside}))
+    validate_agent_parameters(_document(model, profile=_fields(model, field, inside)))
+    error = _rejected(_document(model, profile=_fields(model, field, outside)))
     assert error.path == f"agent_profiles.p.{field}"
     assert f"{field} of {model}" in str(error)
 
@@ -161,3 +175,41 @@ def test_old_format_gets_the_loading_error():
     error = _rejected(read_invalid("old_format"))
     assert error.path == "format_version"
     assert "old scenario format" in str(error)
+
+
+def test_gcfm_b_max_below_the_default_b_min():
+    error = _rejected(_document(GCFM, {"b_min": 0.4, "b_max": 0.3}))
+    assert str(error) == (
+        "model.agent_defaults.b_max: b_max 0.3 is below b_min 0.4 of "
+        "GeneralizedCentrifugalForceModel"
+    )
+
+
+def test_gcfm_b_min_above_the_fallback_b_max():
+    error = _rejected(_document(GCFM, {"b_min": 0.5}))
+    assert error.path == "model.agent_defaults.b_min"
+    assert "b_max 0.4 is below b_min 0.5" in str(error)
+
+
+def test_gcfm_profile_b_max_below_the_inherited_b_min():
+    error = _rejected(_document(GCFM, {"b_min": 0.4, "b_max": 0.8}, profile={"b_max": 0.3}))
+    assert error.path == "agent_profiles.p.b_max"
+    assert "b_max 0.3 is below b_min 0.4" in str(error)
+
+
+def test_gcfm_profile_b_min_above_the_inherited_b_max():
+    error = _rejected(_document(GCFM, profile={"b_min": 0.5}))
+    assert error.path == "agent_profiles.p.b_min"
+    assert "b_max 0.4 is below b_min 0.5" in str(error)
+
+
+def test_gcfm_equal_b_min_and_b_max_are_accepted():
+    validate_agent_parameters(_document(GCFM, {"b_min": 0.4, "b_max": 0.4}))
+    validate_agent_parameters(_document(GCFM, profile={"b_min": 0.6, "b_max": 0.6}))
+
+
+def test_gcfm_b_pair_is_rejected_at_set_up():
+    data = _document(GCFM, {"b_min": 0.4, "b_max": 0.3})
+    with pytest.raises(ScenarioFormatError) as excinfo:
+        ScenarioRunner(Scenario(raw=data), seed=1)
+    assert excinfo.value.path == "model.agent_defaults.b_max"
