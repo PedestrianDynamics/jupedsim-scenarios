@@ -96,16 +96,19 @@ class Engine:
         self._built = build_geometry(data)
         self._model_type: str = params["model_type"]
         self._model_params = SimpleNamespace(**params)
+        model = _build_model(self._model_type, params)
         try:
             self.simulation = jps.Simulation(
-                model=_build_model(self._model_type, params),
+                model=model,
                 geometry=self._built.geometry,
                 trajectory_writer=writer,
                 dt=dt if dt is not None else data["simulation"]["dt"],
             )
         except jps.SimulationError as error:
-            # The floor fields reject a geometry with walkable cells no path reaches.
-            raise ScenarioFormatError("geometry", str(error)) from error
+            # The floor fields reject a geometry with walkable cells no path
+            # reaches; JuPedSim's message says so, or names another cause.
+            message = f"JuPedSim could not set up the simulation: {error}"
+            raise ScenarioFormatError("geometry", message) from error
         # For a gated exit _targets holds the exit, _entries and _routes its
         # gate; for any other target the two are the same.
         self._targets: dict[str, jps.RouteTarget] = {}

@@ -4,11 +4,13 @@ import copy
 import json
 from pathlib import Path
 
+import jupedsim as jps
 import pytest
 from format_helpers import bare_document, read_valid
 from shapely.geometry import Point, Polygon
 
 from jupedsim_scenarios import Scenario, ScenarioFormatError, run_scenario
+from jupedsim_scenarios import engine as engine_module
 
 COLUMNS = ["frame", "id", "x", "y", "z", "region"]
 
@@ -201,6 +203,19 @@ def test_a_geometry_with_unreachable_cells_names_the_geometry():
     with pytest.raises(ScenarioFormatError, match="could not be reached") as caught:
         run_scenario(Scenario(data))
     assert caught.value.path == "geometry"
+
+
+def test_a_set_up_error_of_jupedsim_keeps_its_own_message(monkeypatch):
+    def refuse(**kwargs):
+        raise jps.SimulationError("the time step is too large")
+
+    monkeypatch.setattr(engine_module.jps, "Simulation", refuse)
+    with pytest.raises(ScenarioFormatError) as caught:
+        run_scenario(Scenario(read_valid("waiting_corridor")))
+
+    assert str(caught.value) == (
+        "geometry: JuPedSim could not set up the simulation: the time step is too large"
+    )
 
 
 def test_reaching_max_time_with_agents_left_is_a_timeout():
