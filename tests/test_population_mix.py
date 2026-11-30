@@ -57,35 +57,77 @@ def _set_up(data) -> None:
     result.cleanup()
 
 
-_RADIUS_ZERO = "a radius mean of 0 fails at set-up with a bare OverflowError"
-_SPEED_ZERO = "a desired-speed mean of 0 sets up and runs"
-
-
 @pytest.mark.parametrize(
-    "field,spec",
+    "field,spec,path,reason",
     [
-        ("radius", None),
-        ("desired_speed", {"mean": 1.3, "distribution": "uniform"}),
-        ("desired_speed", {"mean": float("nan"), "distribution": "constant"}),
-        ("radius", {"mean": -0.2, "distribution": "constant"}),
-        ("desired_speed", {"mean": 1.3, "std": -0.1, "distribution": "gaussian"}),
-        pytest.param(
+        ("radius", None, "agent_profiles.a", "radius is missing and has no agent default"),
+        (
+            "desired_speed",
+            {"mean": 1.3, "distribution": "uniform"},
+            "agent_profiles.a.desired_speed.distribution",
+            "must be one of constant, gaussian",
+        ),
+        (
+            "desired_speed",
+            {"mean": float("nan"), "distribution": "constant"},
+            "agent_profiles.a.desired_speed.mean",
+            "must be a number",
+        ),
+        (
+            "radius",
+            {"mean": -0.2, "distribution": "constant"},
+            "agent_profiles.a.radius.mean",
+            "must be positive",
+        ),
+        (
             "radius",
             {"mean": 0.0, "distribution": "constant"},
-            marks=pytest.mark.xfail(strict=True, reason=_RADIUS_ZERO),
+            "agent_profiles.a.radius.mean",
+            "must be positive",
         ),
-        pytest.param(
+        (
             "desired_speed",
             {"mean": 0.0, "distribution": "constant"},
-            marks=pytest.mark.xfail(strict=True, reason=_SPEED_ZERO),
+            "agent_profiles.a.desired_speed.mean",
+            "must be positive",
+        ),
+        (
+            "desired_speed",
+            {"mean": 1.3, "std": -0.1, "distribution": "gaussian"},
+            "agent_profiles.a.desired_speed.std",
+            "must be at least 0",
         ),
     ],
 )
-def test_profile_values_rejected(field, spec):
+def test_profile_values_rejected(field, spec, path, reason):
     """A profile has radius and desired speed, each constant or gaussian with
     a finite mean above 0 and a std of at least 0; else the set-up fails."""
-    with pytest.raises(ScenarioFormatError, match=r"agent_profiles\.a|start_areas\.hall"):
+    with pytest.raises(ScenarioFormatError) as excinfo:
         _set_up(_profile_document(field, spec))
+    assert excinfo.value.path == path
+    assert str(excinfo.value) == f"{path}: {reason}"
+
+
+@pytest.mark.parametrize("field", ["radius", "desired_speed"])
+@pytest.mark.parametrize("value", [0.0, -0.1])
+def test_agent_default_values_rejected(field, value):
+    """An agent default radius or desired speed must be above 0."""
+    data = _profile_document(field, {"mean": 1.0, "distribution": "constant"})
+    data["start_areas"]["hall"].pop("profiles")
+    data["model"]["agent_defaults"] = {"radius": 0.2, "desired_speed": 1.2, field: value}
+    with pytest.raises(ScenarioFormatError) as excinfo:
+        _set_up(data)
+    path = f"model.agent_defaults.{field}"
+    assert str(excinfo.value) == f"{path}: must be positive"
+
+
+def test_empty_profile_list_rejected():
+    """A start area that declares a mix names at least one profile."""
+    data = _profile_document("radius", {"mean": 0.2, "distribution": "constant"})
+    data["start_areas"]["hall"]["profiles"] = []
+    with pytest.raises(ScenarioFormatError) as excinfo:
+        _set_up(data)
+    assert str(excinfo.value) == "start_areas.hall.profiles: must have at least 1 item(s)"
 
 
 def test_presets_load():

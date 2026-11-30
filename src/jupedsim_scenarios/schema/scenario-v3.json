@@ -43,7 +43,13 @@
           ]
         },
         "parameters": {"$ref": "#/$defs/number_map"},
-        "agent_defaults": {"$ref": "#/$defs/number_map"}
+        "agent_defaults": {
+          "$ref": "#/$defs/number_map",
+          "properties": {
+            "radius": {"type": "number", "exclusiveMinimum": 0},
+            "desired_speed": {"type": "number", "exclusiveMinimum": 0}
+          }
+        }
       }
     },
     "agent_profiles": {
@@ -203,8 +209,16 @@
         "speed_factor": {"type": "number", "exclusiveMinimum": 0}
       }
     },
+    "positive_distribution": {
+      "$ref": "#/$defs/distribution",
+      "properties": {"mean": {"exclusiveMinimum": 0}}
+    },
     "profile": {
       "type": "object",
+      "properties": {
+        "radius": {"$ref": "#/$defs/positive_distribution"},
+        "desired_speed": {"$ref": "#/$defs/positive_distribution"}
+      },
       "additionalProperties": {"$ref": "#/$defs/distribution"}
     },
     "initial": {
@@ -243,6 +257,7 @@
         "boundary": {"$ref": "#/$defs/polygon"},
         "profiles": {
           "type": "array",
+          "minItems": 1,
           "items": {
             "type": "object",
             "additionalProperties": false,

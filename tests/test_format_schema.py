@@ -19,6 +19,9 @@ SCHEMA_INVALID = [
     "unknown_distribution",
     "seed_too_large",
     "premovement_not_positive",
+    "profile_radius_zero",
+    "default_speed_zero",
+    "profiles_empty",
 ]
 
 

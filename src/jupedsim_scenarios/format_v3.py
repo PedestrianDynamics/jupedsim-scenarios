@@ -28,6 +28,8 @@ MODEL_TYPES = (
     "WarpDriverModel",
 )
 SAMPLED_DISTRIBUTIONS = ("constant", "gaussian")
+# Per-agent fields whose value, or a profile's mean, must be above 0.
+POSITIVE_AGENT_FIELDS = ("radius", "desired_speed")
 PREMOVEMENT_DISTRIBUTIONS = ("gamma", "lognormal", "weibull", "uniform")
 # Range of the pre-movement parameters each family needs; uniform also
 # needs a <= b.
@@ -233,13 +235,17 @@ def _check_model(value: Any, path: str) -> None:
     for key in ("parameters", "agent_defaults"):
         if key in model:
             _number_map(model[key], _join(path, key))
+    defaults = model.get("agent_defaults", {})
+    for field in POSITIVE_AGENT_FIELDS:
+        if field in defaults:
+            _number(defaults[field], _join(path, f"agent_defaults.{field}"), above=0)
 
 
-def _check_distribution(value: Any, path: str, allowed: tuple) -> None:
+def _check_distribution(value: Any, path: str, allowed: tuple, *, positive: bool = False) -> None:
     dist = _object(value, path)
     _keys(dist, path, ("distribution", "mean"), ("std",))
     _distribution_name(dist, path, allowed)
-    _number(dist["mean"], _join(path, "mean"))
+    _number(dist["mean"], _join(path, "mean"), above=0 if positive else None)
     if dist["distribution"] == "gaussian" and "std" not in dist:
         raise _fail(_join(path, "std"), "is required for a gaussian distribution")
     if "std" in dist:
@@ -250,7 +256,10 @@ def _check_profiles(value: Any, path: str) -> None:
     for name, profile in _entries(value, path).items():
         profile_path = _join(path, name)
         for field, dist in _object(profile, profile_path).items():
-            _check_distribution(dist, _join(profile_path, field), SAMPLED_DISTRIBUTIONS)
+            positive = field in POSITIVE_AGENT_FIELDS
+            _check_distribution(
+                dist, _join(profile_path, field), SAMPLED_DISTRIBUTIONS, positive=positive
+            )
 
 
 def _check_waiting_time(value: Any, path: str) -> None:
@@ -365,8 +374,10 @@ def _check_premovement(value: Any, path: str) -> None:
         _integer(pre["seed"], _join(path, "seed"), 0)
 
 
-def _check_weighted(value: Any, path: str, key: str, weight_key: str) -> None:
-    for i, item in enumerate(_array(value, path)):
+def _check_weighted(
+    value: Any, path: str, key: str, weight_key: str, min_items: int = 0
+) -> None:
+    for i, item in enumerate(_array(value, path, min_items)):
         item_path = f"{path}[{i}]"
         _keys(_object(item, item_path), item_path, (key, weight_key))
         _string(item[key], _join(item_path, key))
@@ -380,7 +391,7 @@ def _check_start_area(value: Any, path: str, max_time: float) -> None:
     _string(area["region"], _join(path, "region"))
     _polygon(area["boundary"], _join(path, "boundary"))
     if "profiles" in area:
-        _check_weighted(area["profiles"], _join(path, "profiles"), "profile", "share")
+        _check_weighted(area["profiles"], _join(path, "profiles"), "profile", "share", 1)
     if "routes" in area:
         _check_weighted(area["routes"], _join(path, "routes"), "route", "weight")
     if "initial" in area:

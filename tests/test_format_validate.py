@@ -32,6 +32,9 @@ EXPECTED_PATH = {
     "seed_too_large": "simulation.seed",
     "premovement_not_positive": "start_areas.hall.premovement.a",
     "premovement_uniform_reversed": "start_areas.hall.premovement",
+    "profile_radius_zero": "agent_profiles.adult.radius.mean",
+    "default_speed_zero": "model.agent_defaults.desired_speed",
+    "profiles_empty": "start_areas.hall.profiles",
 }
 
 # Rejected by the validator only: the schema cannot express them.

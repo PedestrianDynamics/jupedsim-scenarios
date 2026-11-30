@@ -28,6 +28,9 @@ earlier format are no longer loaded.
   A profile distribution holds `distribution`, `mean` and, for a
   Gaussian, `std`, and no bounds. An exit can only be the last target of
   a route, and an arrival window starts before `simulation.max_time`.
+  A radius or desired speed, in `model.agent_defaults` or as the mean
+  of a profile, must be above 0, and a start area's `profiles` lists at
+  least one profile.
 - A JSON Schema for the format, `jupedsim_scenarios/schema/scenario-v3.json`,
   with the `$id` `https://www.jupedsim.org/schemas/scenario/v3.json`.
 - `validate(document)` checks a document in Python and raises
@@ -73,12 +76,15 @@ earlier format are no longer loaded.
   `initialize_simulation_from_json`, `to_engine_input`, `engine_ids`,
   `dry_run_static_placement`, `uses_complete_config`,
   `fallback_placement_index`, `build_agent_path_state`,
-  `add_steered_agent`, `arrival_times`, the aliases
+  `add_steered_agent`, `simulation_init.arrival_times` (the function of
+  the same name in `jupedsim_scenarios.arrivals` stays), the aliases
   `random_point_in_polygon`, `find_nearest_exit`, `sample_agent_values`
   and `clip_exit_to_walkable`,
   the per-agent maps `spawning_info["agent_profiles"]` and
   `spawning_info["agent_journeys"]`, and `validate_population` and
-  `attach_population_groups` of `jupedsim_scenarios.population`. A
+  `attach_population_groups`, `MIX_KEY` and `SUPPORTED_DISTRIBUTIONS` of
+  `jupedsim_scenarios.population`, and `sample_with_presets` of
+  `jupedsim_scenarios.premovement`. A
   caller of `initialize_simulation_from_json`, such as the web
   application of this project, stays on an earlier release until it
   runs scenarios with `run_scenario`. `sample_flow_arrival` and
