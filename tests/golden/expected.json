@@ -60,7 +60,8 @@
     "hash": "5e8a50167ea09d25cba8928e3b8efca7ee6d331f5e64e4a9b9f863362bc45516",
     "model_type": "CollisionFreeSpeedModel",
     "seed": 42,
-    "time_to_all_arrived": 239.82
+    "time_to_all_arrived": 239.82,
+    "platform": "Darwin-arm64"
   },
   "two_windows_initial": {
     "dt": 0.01,
