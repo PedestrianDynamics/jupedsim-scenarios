@@ -14,6 +14,10 @@ time (and how much of it they stand still), when each arrival was created
 against its due time, and which exit each evacuated agent left by (the
 exit nearest to its last recorded position).
 
+Evacuation times (mean and range) and the "diff" between the engines are
+taken over the runs that completed; the status column counts the runs
+that timed out, stopped incomplete or failed at set-up.
+
 The raw results go to the output JSON; the tables are printed as Markdown.
 This is a development tool, not part of the package.
 """
@@ -21,6 +25,7 @@ This is a development tool, not part of the package.
 from __future__ import annotations
 
 import argparse
+import collections
 import hashlib
 import json
 import pathlib
@@ -346,6 +351,8 @@ def _refused(runs: list[dict]) -> bool:
 
 
 def _span(values: list[float]) -> str:
+    if not values:
+        return "-"
     return f"{statistics.mean(values):.2f} [{min(values):.2f}, {max(values):.2f}]"
 
 
@@ -353,26 +360,45 @@ def _ran(runs: list[dict]) -> list[dict]:
     return [run for run in runs if "error" not in run]
 
 
+def _completed(runs: list[dict]) -> list[dict]:
+    """Runs that completed; times are compared on these only."""
+    return [run for run in _ran(runs) if run["status"] == "completed"]
+
+
+def _statuses(all_runs: list[dict]) -> str:
+    """``completed`` if any run completed, then the count of each other outcome."""
+    runs = _ran(all_runs)
+    counts = collections.Counter(run["status"] for run in runs)
+    counts["failed"] = len(all_runs) - len(runs)
+    parts = ["completed"] if counts.pop("completed", 0) else []
+    parts += [f"{n} {status}" for status, n in sorted(counts.items()) if n]
+    return "/".join(parts)
+
+
 def _cell(all_runs: list[dict]) -> dict[str, str]:
     runs = _ran(all_runs)
-    times = [run["evacuation_time"] for run in runs]
-    statuses = sorted({run["status"] for run in runs})
-    failed = len(all_runs) - len(runs)
-    if failed:
-        statuses.append(f"{failed} failed")
+    times = [run["evacuation_time"] for run in _completed(all_runs)]
     return {
         "created": "/".join(sorted({str(run["created"]) for run in runs})),
         "evacuated": "/".join(sorted({str(run["evacuated"]) for run in runs})),
-        "status": "/".join(statuses),
+        "status": _statuses(all_runs),
         "time": _span(times),
         "wall": f"{statistics.mean(run['wall_time'] for run in runs):.2f}",
     }
 
 
-def relative_difference(record: dict) -> float:
-    old = statistics.mean(run["evacuation_time"] for run in _ran(record["runs"]["old"]))
-    native = statistics.mean(run["evacuation_time"] for run in _ran(record["runs"]["native"]))
-    return (native - old) / old
+def _mean_time(runs: list[dict]) -> float | None:
+    times = [run["evacuation_time"] for run in _completed(runs)]
+    return statistics.mean(times) if times else None
+
+
+def relative_difference(record: dict) -> str:
+    """(native - old) / old of the mean evacuation time of the completed runs."""
+    old = _mean_time(record["runs"]["old"])
+    native = _mean_time(record["runs"]["native"])
+    if old is None or native is None:
+        return "-"
+    return f"{(native - old) / old:+.1%}"
 
 
 def both_table(records: list[dict]) -> list[str]:
@@ -391,7 +417,7 @@ def both_table(records: list[dict]) -> list[str]:
             f"| {old['created']} / {native['created']} "
             f"| {old['evacuated']} / {native['evacuated']} "
             f"| {old['status']} / {native['status']} | {old['time']} | {native['time']} "
-            f"| {relative_difference(record):+.1%} | {old['wall']} | {native['wall']} |"
+            f"| {relative_difference(record)} | {old['wall']} | {native['wall']} |"
         )
     return lines
 
