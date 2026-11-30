@@ -84,6 +84,24 @@ def test_close_is_idempotent(corridor_scenario):
     pathlib.Path(trajectory_path).unlink(missing_ok=True)
 
 
+def test_a_failed_last_write_at_close_is_warned(corridor_scenario):
+    runner = ScenarioRunner(corridor_scenario, seed=42)
+    runner.run_until(0.5)
+    trajectory_path = runner.result().trajectory_file
+    real_close = runner._writer.close
+
+    def fail():
+        real_close()
+        raise OSError("disk full")
+
+    runner._writer.close = fail
+    with pytest.warns(RuntimeWarning, match="last rows.*disk full"):
+        runner.close()
+    with pytest.raises(RuntimeError, match="closed"):
+        runner.step()
+    pathlib.Path(trajectory_path).unlink(missing_ok=True)
+
+
 def test_step_after_close_raises(corridor_scenario):
     runner = ScenarioRunner(corridor_scenario, seed=42)
     trajectory_path = runner.result().trajectory_file

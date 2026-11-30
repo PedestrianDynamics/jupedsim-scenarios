@@ -1853,8 +1853,12 @@ class ScenarioRunner:
             return
         try:
             self._writer.close()
-        except Exception:
-            pass
+        except Exception as error:
+            warnings.warn(
+                f"the trajectory writer failed to write its last rows: {error}",
+                RuntimeWarning,
+                stacklevel=2,
+            )
         self._closed = True
 
     def __enter__(self):
