@@ -46,6 +46,7 @@ from .format_v3 import (
     MODEL_TYPES,
     SAMPLED_DISTRIBUTIONS,
     ScenarioFormatError,
+    _is_integer,
     check_arrivals,
     region_polygons,
     validate,
@@ -115,10 +116,15 @@ def _placeable_count(exc: Exception) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def _plain(value: Any) -> Any:
+    """``value`` as a plain Python number if it is a numpy scalar."""
+    return value.item() if isinstance(value, np.generic) else value
+
+
 def _ensure_positive_int(name: str, value: Any) -> int:
-    if not isinstance(value, int) or value <= 0:
+    if not _is_integer(value) or value <= 0:
         raise ValueError(f"{name} must be a positive integer, got {value!r}")
-    return value
+    return int(value)
 
 
 def _ensure_positive_number(name: str, value: Any) -> float:
@@ -288,7 +294,7 @@ def _profile_kwargs(name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
     for dist in ("radius_distribution", "desired_speed_distribution"):
         if kwargs.get(dist) is not None:
             _ensure_choice(dist, kwargs[dist], set(SAMPLED_DISTRIBUTIONS))
-    return kwargs
+    return {key: _plain(value) for key, value in kwargs.items()}
 
 
 def _sampled_value(current: dict, kwargs: dict[str, Any], field_name: str) -> dict:
@@ -417,7 +423,7 @@ class Scenario:
     @max_simulation_time.setter
     def max_simulation_time(self, seconds: float) -> None:
         _ensure_positive_number("max_simulation_time", seconds)
-        self.raw["simulation"]["max_time"] = seconds
+        self.raw["simulation"]["max_time"] = _plain(seconds)
 
     @property
     def sim_params(self) -> MappingProxyType[str, Any]:
@@ -841,7 +847,7 @@ class Scenario:
         :meth:`set_agent_params` and set the area's radius and speed.
         """
         boundary = _open_ring(coordinates)
-        _ensure_positive_int("number", number)
+        number = _ensure_positive_int("number", number)
         agent_params = _profile_kwargs("add_start_area", agent_params)
         region_id = self._region_id(region)
         area_id = self._allocate_id("Start area", key)
@@ -869,7 +875,7 @@ class Scenario:
         exit_id = self._allocate_id("Exit", key)
         target: dict[str, Any] = {"areas": [{"region": region_id, "boundary": boundary}]}
         if max_throughput > 0:
-            target["max_throughput"] = max_throughput
+            target["max_throughput"] = _plain(max_throughput)
         self.raw.setdefault("exits", {})[exit_id] = target
         return exit_id
 
@@ -889,7 +895,7 @@ class Scenario:
         self.raw.setdefault("zones", {})[zone_id] = {
             "region": region_id,
             "boundary": boundary,
-            "speed_factor": speed_factor,
+            "speed_factor": _plain(speed_factor),
         }
         return zone_id
 
@@ -911,7 +917,7 @@ class Scenario:
         waypoint_id = self._allocate_id("Waypoint", key)
         waypoint: dict[str, Any] = {"areas": [{"region": region_id, "boundary": boundary}]}
         if waiting_time > 0:
-            waypoint["waiting_time"] = {"distribution": "constant", "mean": waiting_time}
+            waypoint["waiting_time"] = {"distribution": "constant", "mean": _plain(waiting_time)}
         self.raw.setdefault("waypoints", {})[waypoint_id] = waypoint
         return waypoint_id
 
@@ -1005,7 +1011,7 @@ class Scenario:
     def set_initial_count(self, start_area_id: int | str, count: int) -> None:
         """Start ``start_area_id`` with ``count`` agents; replaces a density."""
         area_id = self._resolve_start_area_id(start_area_id)
-        _ensure_positive_int("count", count)
+        count = _ensure_positive_int("count", count)
         self.start_areas[area_id]["initial"] = {"number": count}
 
     def set_arrivals(self, start_area_id: int | str, windows: list[dict]) -> None:
@@ -1021,7 +1027,8 @@ class Scenario:
         if not isinstance(windows, list) or not windows:
             raise ValueError("windows must be a non-empty list of arrival windows")
         check_arrivals(windows, f"start_areas.{area_id}.arrivals", self.max_simulation_time)
-        ordered = sorted(copy.deepcopy(windows), key=lambda w: (w["start"], w["end"]))
+        plain = [{key: _plain(value) for key, value in w.items()} for w in copy.deepcopy(windows)]
+        ordered = sorted(plain, key=lambda w: (w["start"], w["end"]))
         self.start_areas[area_id]["arrivals"] = ordered
 
     def set_model_params(self, **kwargs) -> None:
@@ -1041,7 +1048,7 @@ class Scenario:
         model = self.raw["model"]
         for key, value in kwargs.items():
             section = "agent_defaults" if key in per_agent else "parameters"
-            model.setdefault(section, {})[key] = value.item() if isinstance(value, np.generic) else value
+            model.setdefault(section, {})[key] = _plain(value)
         self._warn_precedence(kwargs)
 
     def overriding_areas(self, field: str) -> list[str]:
@@ -1300,7 +1307,7 @@ class Scenario:
         """Set the speed factor for a zone."""
         zone_id = self._resolve_zone_id(zone_id)
         _ensure_positive_number("factor", factor)
-        self.zones[zone_id]["speed_factor"] = factor
+        self.zones[zone_id]["speed_factor"] = _plain(factor)
 
     def set_waypoint_waiting_time(self, waypoint_id: int | str, waiting_time: float) -> None:
         """Set the mean waiting time at a waypoint; 0 removes the wait."""
@@ -1316,7 +1323,7 @@ class Scenario:
                 "waiting time or a throughput limit, not both"
             )
         wait = waypoint.setdefault("waiting_time", {"distribution": "constant"})
-        wait["mean"] = waiting_time
+        wait["mean"] = _plain(waiting_time)
 
 
 def _all_regions(loader, agent_ids: dict[int, int]):

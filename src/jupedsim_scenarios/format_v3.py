@@ -9,8 +9,10 @@ reported by path, for example ``start_areas.office.initial.number``.
 from __future__ import annotations
 
 import math
+import numbers
 from typing import Any
 
+import numpy as np
 from shapely.geometry import Polygon
 
 FORMAT_VERSION = 3
@@ -77,14 +79,17 @@ def _fail(path: str, message: str) -> ScenarioFormatError:
 
 
 def _is_number(value: Any) -> bool:
-    """A finite int or float, never a boolean."""
+    """A finite real number, numpy scalars included, never a boolean."""
     return (
-        isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        isinstance(value, numbers.Real)
+        and not isinstance(value, (bool, np.bool_))
+        and math.isfinite(value)
     )
 
 
 def _is_integer(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+    """An integer, numpy integers included, never a boolean."""
+    return isinstance(value, numbers.Integral) and not isinstance(value, (bool, np.bool_))
 
 
 def _object(value: Any, path: str) -> dict:
