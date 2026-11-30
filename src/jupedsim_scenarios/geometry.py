@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import jupedsim as jps
@@ -88,18 +89,25 @@ def area_of(data: dict, region_id: str, boundary: list) -> float:
     return float(Polygon(boundary).intersection(region_polygons(data)[region_id]).area)
 
 
-def target_area_boundaries(boundary: list, region: Polygon, depth: float) -> list[list]:
+def target_area_boundaries(
+    boundary: list, region: Polygon, standoff: float, cell: float
+) -> list[list]:
     """The areas JuPedSim gets for one target area in ``region``.
 
     JuPedSim counts an agent as arrived when it stands in a floor-field cell
-    whose centre lies in the area. An area whose part in the region is at
-    least ``depth`` deep is handed over unchanged; a thinner one is
-    thickened by ``depth`` on both sides of its thin direction. Only the
+    of edge ``cell`` whose centre lies in the area; an agent keeps
+    ``standoff`` from the walls. An area is handed over unchanged if its part
+    in the region is at least ``standoff + cell / 2`` deep, or if such a
+    cell lies where an agent can stand on any lattice. A thinner one is
+    thickened by that depth on both sides of its thin direction. Only the
     grown parts connected to the area's own walkable part are kept, so it
     does not reach through a wall into another part of the region.
     """
+    depth = standoff + cell / 2
     walkable = Polygon(boundary).intersection(region)
     if walkable.is_empty or not walkable.buffer(-depth / 2).is_empty:
+        return [boundary]
+    if _reachable(walkable, region, standoff, cell):
         return [boundary]
     grown = _thicken(walkable, depth).intersection(region)
     return [
@@ -107,6 +115,13 @@ def target_area_boundaries(boundary: list, region: Polygon, depth: float) -> lis
         for piece in _polygons(grown)
         if piece.intersects(walkable)
     ]
+
+
+def _reachable(walkable, region: Polygon, standoff: float, cell: float) -> bool:
+    """True if a cell centred in ``walkable`` reaches where an agent can stand,
+    wherever the lattice lies: a disc holding a lattice point fits there."""
+    centres = walkable.intersection(region.buffer(-(standoff - cell / 2)))
+    return not centres.buffer(-cell * math.sqrt(2) / 2).is_empty
 
 
 def _thicken(shape, depth: float):

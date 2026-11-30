@@ -127,11 +127,20 @@ REGION = Polygon(_rect(0, 0, WIDTH, 10))
 def test_a_deep_enough_area_is_handed_over_unchanged():
     boundary = _rect(WIDTH - 1, 4, WIDTH, 6)
 
-    assert target_area_boundaries(boundary, REGION, 0.55) == [boundary]
+    assert target_area_boundaries(boundary, REGION, 0.45, 0.2) == [boundary]
+
+
+@pytest.mark.parametrize(
+    "boundary",
+    [_rect(WIDTH - 1, 4, WIDTH, 4.4), _rect(10, 4, 12, 4.4)],
+    ids=["narrow door at a wall", "narrow strip in open floor"],
+)
+def test_a_narrow_area_agents_can_stand_in_is_handed_over_unchanged(boundary):
+    assert target_area_boundaries(boundary, REGION, 0.45, 0.2) == [boundary]
 
 
 def test_a_thin_area_is_thickened_across_its_thin_side_only():
-    (grown,) = target_area_boundaries(_rect(WIDTH - 0.1, 4, WIDTH, 6), REGION, 0.55)
+    (grown,) = target_area_boundaries(_rect(WIDTH - 0.1, 4, WIDTH, 6), REGION, 0.45, 0.2)
 
     minx, miny, maxx, maxy = Polygon(grown).bounds
     assert (miny, maxy) == pytest.approx((4, 6))
@@ -142,7 +151,7 @@ def test_a_thin_area_is_thickened_across_its_thin_side_only():
 def test_a_thin_area_does_not_grow_through_a_wall_into_another_part_of_its_region():
     # A 0.2 m thick wall at x = 10 splits the room up to y = 9.
     region = Polygon(_rect(0, 0, WIDTH, 10), [_rect(10, 0.5, 10.2, 9)])
-    grown = target_area_boundaries(_rect(9.9, 4, 10, 6), region, 0.55)
+    grown = target_area_boundaries(_rect(9.9, 4, 10, 6), region, 0.45, 0.2)
 
     assert all(Polygon(boundary).bounds[2] <= 10 + 1e-9 for boundary in grown)
 

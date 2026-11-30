@@ -98,11 +98,11 @@ scenario and seed give other results than before; see "Changed".
   the exit nearest in a straight line. A waypoint is now used only by
   the routes that name it.
 - An exit or waypoint area thinner than the largest agent radius plus
-  0.35 m (0.55 m for the default radius) is thickened by that depth
-  across its thin direction before JuPedSim gets it, so that agents can
-  reach it: JuPedSim tests arrival on its 0.2 m floor-field cells, and
-  agents keep a little away from walls. Plots and checks use the area as
-  drawn.
+  0.35 m (0.55 m for the default radius), and holding no floor-field
+  cell an agent can stand in, is thickened by that depth across its thin
+  direction before JuPedSim gets it, so that agents can reach it:
+  JuPedSim tests arrival on its 0.2 m floor-field cells, and agents keep
+  a little away from walls. Plots and checks use the area as drawn.
 - A wait starts when the agent enters the waypoint; the agent then
   stands at a point inside the area until its time is up. Gaussian
   waits are drawn per agent and visit, with a floor of 0.1 s.

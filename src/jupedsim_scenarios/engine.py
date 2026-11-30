@@ -46,9 +46,9 @@ from .speed import Speeds
 # JuPedSim counts an agent as arrived at a target when it stands in a
 # floor-field cell whose centre lies in the target's area. An agent stays
 # its radius and a gap away from a wall; the largest gap measured at the
-# models' defaults is 0.22 m (SocialForceModel). A target area needs its
-# radius, the gap and half a cell of depth so that a cell an agent can
-# stand in lies in it wherever the wall falls on the cell lattice.
+# models' defaults is 0.22 m (SocialForceModel). A target area at a wall
+# needs this stand-off and half a cell of depth so that a cell an agent
+# can stand in lies in it wherever the wall falls on the cell lattice.
 _WALL_GAP = 0.25
 _DEFAULT_RADIUS = 0.2
 
@@ -64,10 +64,9 @@ def _largest_radius(data: dict) -> float:
     return max(radii)
 
 
-def _target_depth(data: dict) -> float:
-    """Depth a target area needs so that every agent of the document can reach it."""
-    cell = jps.FloorfieldOptions().cell_size
-    return _largest_radius(data) + _WALL_GAP + cell / 2
+def _standoff(data: dict) -> float:
+    """How far from a wall every agent of the document may stop."""
+    return _largest_radius(data) + _WALL_GAP
 
 
 @dataclass
@@ -117,7 +116,7 @@ class Engine:
         self._holds = Holds(data, self.seed)
         # Agents a gate let through: JuPedSim id to the exit they leave by.
         self._leaving: dict[int, str] = {}
-        self._depth = _target_depth(data)
+        self._standoff = _standoff(data)
         self._add_targets()
         self._speeds = Speeds(data, self._built, self.simulation)
         self._agents: dict[int, _Agent] = {}
@@ -145,12 +144,13 @@ class Engine:
                 self._add_target(f"waypoints.{name}", name, jps.Waypoint(self._areas(spec)))
 
     def _areas(self, spec: dict) -> list:
-        """The (area, region) pairs of a target, thin areas widened to ``self._depth``."""
+        """The (area, region) pairs of a target, thin areas widened for JuPedSim."""
+        cell = jps.FloorfieldOptions().cell_size
         return [
             ([(x, y) for x, y in boundary], self._built.regions[area["region"]])
             for area in spec["areas"]
             for boundary in target_area_boundaries(
-                area["boundary"], self._built.polygon(area["region"]), self._depth
+                area["boundary"], self._built.polygon(area["region"]), self._standoff, cell
             )
         ]
 
