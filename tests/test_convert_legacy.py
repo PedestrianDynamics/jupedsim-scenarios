@@ -355,7 +355,7 @@ def test_area_overrides_go_to_the_profile_and_reach_the_agents():
     v3, notes = convert(old, WALKABLE)
     profile = v3["agent_profiles"][start_area(v3)["profiles"][0]["profile"]]
     assert profile["time_gap"] == {"distribution": "constant", "mean": 2.0}
-    assert any("per-area model parameters (time_gap)" in note for note in notes)
+    assert "jps-distributions_0: per-area model parameters (time_gap) go into its profile" in notes
     with ScenarioRunner(Scenario(raw=v3), seed=1) as runner:
         time_gaps = {agent.state.time_gap for agent in runner.agents()}
         result = runner.result()
@@ -363,12 +363,23 @@ def test_area_overrides_go_to_the_profile_and_reach_the_agents():
     assert time_gaps == {2.0}
 
 
-def test_non_canonical_ids_are_noted():
+def test_non_canonical_ids_are_kept_without_a_note():
     old = old_scenario()
     old["distributions"] = {"start": old["distributions"]["jps-distributions_0"]}
     v3, notes = convert(old, WALKABLE)
     assert "start" in v3["start_areas"]
-    assert any(note.startswith("start:") and "jps-distributions_0" in note for note in notes)
+    assert not any("jps-distributions_0" in note for note in notes)
+
+
+def test_walkable_area_in_parts_becomes_regions_without_connectors():
+    walkable = "MULTIPOLYGON (((0 0, 20 0, 20 10, 0 10, 0 0)), ((30 0, 40 0, 40 10, 30 10, 30 0)))"
+    v3, notes = convert(old_scenario(), walkable)
+    assert [region["id"] for region in v3["geometry"]["regions"]] == ["floor_0", "floor_1"]
+    assert "connectors" not in v3["geometry"]
+    assert (
+        "geometry: the walkable area has several parts; each is a region, "
+        "with no connector between them"
+    ) in notes
 
 
 def test_sorting_out_of_file_order_is_noted():

@@ -95,45 +95,6 @@ _MODEL_LEVEL_KEYS: dict[str, dict[str, str]] = {
 }
 
 
-# Engine id prefix per section; the engine routes by these prefixes.
-_ID_PREFIXES = {
-    "start_areas": "jps-distributions_",
-    "exits": "jps-exits_",
-    "waypoints": "jps-checkpoints_",
-    "zones": "jps-zones_",
-    "routes": "jps-journeys_",
-    "profiles": "profile_",
-}
-
-
-def engine_ids(data: dict) -> dict[tuple[str, str], str]:
-    """Map ``(section, v3 id)`` to the engine id, numbered per section in document order.
-
-    Sections: ``start_areas``, ``exits``, ``waypoints`` (only those a route
-    names), ``zones``, ``routes`` and ``profiles``. Keying by section lets a
-    start area and a zone share a v3 id.
-    """
-    used = _waypoints_in_routes(data)
-    sections = {
-        "start_areas": list(data["start_areas"]),
-        "exits": list(data.get("exits", {})),
-        "waypoints": [name for name in data.get("waypoints", {}) if name in used],
-        "zones": list(data.get("zones", {})),
-        "routes": list(data.get("routes", {})),
-        "profiles": list(data.get("agent_profiles", {})),
-    }
-    return {
-        (section, name): f"{_ID_PREFIXES[section]}{n}"
-        for section, names in sections.items()
-        for n, name in enumerate(names)
-    }
-
-
-def _waypoints_in_routes(data: dict) -> set[str]:
-    named = {target for route in data.get("routes", {}).values() for target in route["targets"]}
-    return named & set(data.get("waypoints", {}))
-
-
 def _checkpoint_carries_behavior(info: dict[str, Any]) -> bool:
     """Whether a checkpoint does anything beyond being a point in space.
 
@@ -415,12 +376,6 @@ def _effective_mean_radius(group):
 V3_MODEL_NAMES = {engine: v3 for v3, engine in ENGINE_MODEL_NAMES.items()}
 # Values the old loader and JuPedSim use when the file leaves them out.
 LOADER_DEFAULTS = {"seed": 42, "dt": 0.01, "max_time": 300}
-SEED_SECTIONS = {
-    "start_areas": "jps-distributions_",
-    "exits": "jps-exits_",
-    "waypoints": "jps-checkpoints_",
-    "zones": "jps-zones_",
-}
 GRID = 20  # sample points per side for the nearest-exit split
 
 
@@ -497,7 +452,7 @@ def _region_polygons(walkable) -> dict[str, Polygon]:
 
 def _geometry(ctx: _Context) -> dict:
     if len(ctx.regions) > 1:
-        ctx.note("geometry: the walkable area has several parts; each is a region, and several regions are not supported yet")
+        ctx.note("geometry: the walkable area has several parts; each is a region, with no connector between them")
     regions = [
         {
             "id": name,
@@ -591,14 +546,6 @@ def _ordered(ctx: _Context, section: dict, prefix: str, label: str) -> list[str]
             f"{label}: written in id order; the engine adds them in that order, not the file's"
         )
     return ordered
-
-
-def _note_engine_ids(ctx: _Context, v3: dict) -> None:
-    for (section, name), engine_id in engine_ids(v3).items():
-        if section in SEED_SECTIONS and name != engine_id:
-            ctx.note(
-                f"{name}: the engine now calls it {engine_id}; draws seeded from the id change"
-            )
 
 
 # --- targets and zones -----------------------------------------------------
@@ -736,7 +683,7 @@ def _area_profile(ctx: _Context, key: str, params: dict) -> dict:
         profile[field] = {"distribution": "constant", "mean": value}
     if overrides:
         ctx.note(
-            f"{key}: per-area model parameters ({', '.join(overrides)}) go into its profile; per-profile model fields are not supported yet"
+            f"{key}: per-area model parameters ({', '.join(overrides)}) go into its profile"
         )
     return profile
 
@@ -1045,7 +992,6 @@ def convert(old: dict, walkable_wkt: str) -> tuple[dict, list[str]]:
         "editor": _editor(ctx),
     }
     v3.update({name: value for name, value in sections.items() if value or name == "start_areas"})
-    _note_engine_ids(ctx, v3)
     return v3, ctx.notes
 
 
