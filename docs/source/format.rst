@@ -301,10 +301,12 @@ these rules stops the set-up of the run with a
 :py:class:`~jupedsim_scenarios.ScenarioFormatError` whose path names the
 field, for example ``agent_profiles.adult.time_gap``. Gaussian draws of
 such a field are clipped, each field on its own, to the model's range for
-that field. The pair ``b_min`` and ``b_max`` is checked by its means
-only, so two gaussians whose ranges overlap can still draw a ``b_max``
-below ``b_min`` for one agent; that run stops when the agent is
-created. ``profiles: []`` on a start area is rejected.
+that field. The pair ``b_min`` and ``b_max`` is checked by its means,
+for each pair an agent can get: a profile's value over
+``model.agent_defaults`` over the library's, and the pair of
+``agent_defaults`` alone when a start area has no profiles. Where the
+draws give an agent a ``b_max`` below its ``b_min``, the larger of the
+two is used for ``b_max``. ``profiles: []`` on a start area is rejected.
 
 The range of ``radius`` and ``desired_speed`` is checked later: a
 constant value that JuPedSim does not accept, for example a desired
@@ -763,9 +765,9 @@ JuPedSim's range, or a geometry with walkable parts no path reaches.
 What the library does not do, or does in a way worth knowing:
 
 - For ``GeneralizedCentrifugalForceModel``, gaussian ``b_min`` and
-  ``b_max`` in one profile are clipped each on its own and checked only
-  by their means; a draw with ``b_max`` below ``b_min`` stops the run
-  when that agent is created.
+  ``b_max`` are clipped each on its own and checked by their means; an
+  agent whose draw gives ``b_max`` below ``b_min`` gets the larger of the
+  two as ``b_max``.
 
 - :py:meth:`~jupedsim_scenarios.ScenarioResult.visualise` refuses a
   scenario with several regions; use

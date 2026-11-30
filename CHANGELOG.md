@@ -132,7 +132,10 @@ scenario and seed give other results than before; see "Changed".
   field of `model.agent_defaults` and of each profile must belong to the
   model and lie in its range, and for the generalized centrifugal force
   model the effective `b_max` must not be below `b_min` (compared by
-  their means). It raises
+  their means, for each pair an agent can get; the pair of
+  `model.agent_defaults` alone only when a start area has no profiles).
+  An agent whose Gaussian draws give `b_max` below `b_min` gets the
+  larger of the two as `b_max`. It raises
   `ScenarioFormatError` with the path. It no longer takes `model_type`
   and the settings.
 - `pandas` and `pedpy` are no longer installed with the library. They

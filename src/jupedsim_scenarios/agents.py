@@ -104,24 +104,40 @@ def check_agent_fields(data: dict) -> None:
         _check_b_pair(data, defaults)
 
 
-def _check_b_pair(data: dict, defaults: dict) -> None:
-    """GCFM's b_max is at least b_min, for agent_defaults and for every profile.
+def _b_defaults(defaults: dict) -> dict[str, float]:
+    """GCFM's b_min and b_max from agent_defaults, else the model's fallback."""
+    return {f: defaults.get(f, PER_AGENT_FIELDS[GCFM][f][1]) for f in ("b_min", "b_max")}
 
-    A field a profile leaves out comes from agent_defaults, else the model's
-    fallback; the error names the field of the entry that sets the pair.
+
+def _check_b_pair(data: dict, defaults: dict) -> None:
+    """GCFM's b_max is at least b_min for every pair an agent can get.
+
+    A profile's pair takes a field it leaves out from agent_defaults, else
+    the model's fallback; the pair of agent_defaults alone applies to a
+    start area without profiles. The error names the field of the entry
+    that sets the pair.
     """
-    fallback = {f: PER_AGENT_FIELDS[GCFM][f][1] for f in ("b_min", "b_max")}
-    base = {f: defaults.get(f, fallback[f]) for f in fallback}
-    entries = [("model.agent_defaults", base, defaults)]
+    base = _b_defaults(defaults)
+    entries = []
+    if any("profiles" not in area for area in data["start_areas"].values()):
+        entries.append(("model.agent_defaults", base, defaults))
     for name, profile in data.get("agent_profiles", {}).items():
-        own = {f: profile[f]["mean"] for f in fallback if f in profile}
-        if own:
-            entries.append((f"agent_profiles.{name}", {**base, **own}, own))
+        own = {f: profile[f]["mean"] for f in base if f in profile}
+        path = f"agent_profiles.{name}" if own else "model.agent_defaults"
+        entries.append((path, {**base, **own}, own or defaults))
     for path, pair, own in entries:
         if pair["b_max"] < pair["b_min"]:
             field = "b_max" if "b_max" in own else "b_min"
             message = f"b_max {pair['b_max']!r} is below b_min {pair['b_min']!r} of {GCFM}"
             raise ScenarioFormatError(f"{path}.{field}", message)
+
+
+def checked_model(data: dict) -> dict:
+    """Validate a v3 document and its per-agent model fields; returns the
+    model settings the run is set up with."""
+    validate(data)
+    check_agent_fields(data)
+    return _translate_model(data)
 
 
 def validate_agent_parameters(data: dict) -> None:
@@ -132,9 +148,7 @@ def validate_agent_parameters(data: dict) -> None:
     profile must belong to the model and, as a constant or a mean, lie in the
     range the model accepts. Raises :class:`ScenarioFormatError` with the path.
     """
-    validate(data)
-    check_agent_fields(data)
-    _translate_model(data)
+    checked_model(data)
 
 
 def _sampling_params(data: dict, area_id: str, area: dict) -> dict:
@@ -200,6 +214,16 @@ def _field_value(dist: dict, bound: Bound | None, rng: np.random.RandomState) ->
     if dist["distribution"] != "gaussian" or not dist.get("std"):
         return mean
     return _clip(float(rng.normal(mean, float(dist["std"]))), bound)
+
+
+def _b_pair(fields: dict[str, float], base: dict[str, float]) -> dict[str, float]:
+    """An agent's GCFM fields with b_max at least b_min: the larger of the two."""
+    if "b_min" not in fields and "b_max" not in fields:
+        return fields
+    pair = {**base, **fields}
+    if pair["b_max"] >= pair["b_min"]:
+        return fields
+    return {**fields, "b_max": pair["b_min"]}
 
 
 @dataclass(frozen=True)
@@ -316,6 +340,8 @@ class StartArea:
             field: _field_value(dist, bounds.get(field), rng)
             for field, dist in _model_fields(self._data, profile).items()
         }
+        if self._data["model"]["type"] == GCFM:
+            fields = _b_pair(fields, _b_defaults(self._data["model"].get("agent_defaults", {})))
         return Draw(float(radius), float(speed), fields)
 
     def state(self, draw: Draw, model_params: SimpleNamespace):

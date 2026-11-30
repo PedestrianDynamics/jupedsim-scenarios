@@ -35,12 +35,12 @@ import jupedsim as jps
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
-from .agents import StartArea, check_agent_fields, initial_number, stream_seed
+from .agents import StartArea, checked_model, initial_number, stream_seed
 from .arrivals import Arrivals
 from .behaviours import Holds
-from .format_v3 import ScenarioFormatError, validate
+from .format_v3 import ScenarioFormatError
 from .geometry import build_geometry, target_area_boundaries
-from .model import _build_model, _translate_model
+from .model import _build_model
 from .speed import Speeds
 
 # JuPedSim counts an agent as arrived at a target when it stands in a
@@ -89,13 +89,11 @@ class Engine:
     """Run a validated-on-entry v3 document step by step on native targets."""
 
     def __init__(self, data: dict, *, seed: int | None, dt: float | None, writer) -> None:
-        validate(data)
-        check_agent_fields(data)
+        params = checked_model(data)
         self._data = data
         self.seed: int = seed if seed is not None else int(data["simulation"]["seed"])
         self._max_time = float(data["simulation"]["max_time"])
         self._built = build_geometry(data)
-        params = _translate_model(data)
         self._model_type: str = params["model_type"]
         self._model_params = SimpleNamespace(**params)
         try:
