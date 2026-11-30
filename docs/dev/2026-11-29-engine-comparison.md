@@ -11,7 +11,10 @@ becomes the only one.
 - Commit `8ec57ba` with the comparison script of the commit after it
   (branch `feature/scenario-format-v3-regions`), JuPedSim
   2.0.0, Python 3.13.4, on an Apple M3 Pro (12 cores, 18 GiB, macOS 27.2),
-  one run at a time.
+  one run at a time. Two examples changed after that run (a larger start
+  area in `waiting-stage-corridor`, another model in `faster-is-slower`);
+  their rows and the numbers quoted for them are from a run at commit
+  `e61990d` with the same script.
 - Command: `.venv/bin/python scripts/compare_engines.py <output.json>`.
 - Scenarios: the v3 files git tracks under `tests/` and `examples/`,
   except `tests/format/invalid/`. The two scenarios that exist twice under
@@ -31,8 +34,11 @@ becomes the only one.
 - The raw results (82 kB) are not in git; they are kept locally, in a
   directory git ignores:
   `.superpowers/sdd/2026-11-29-scenario-format-plan-b-native-engine/engine-comparison/`
-  (`full-followup.json` for the tables here; `full.json` and the 20-seed
-  runs `fis20.json` and `wsc20.json` from the first comparison).
+  (`full-step0.json` for the tables here: `full-followup.json` with the
+  two changed examples replaced by `changed-wsc.json` and
+  `changed-fis.json`; `changed-fis20.json` holds 20 seeds of the changed
+  `faster-is-slower`; `full.json` and the 20-seed runs `fis20.json` and
+  `wsc20.json` are from the first comparison).
 
 What this set of scenarios cannot test: every scenario has exactly one
 exit, none has a throughput limit and none has a closed route. The
@@ -66,8 +72,8 @@ The explanations below refer to these by number.
 | scenario | agents | created old / native | evacuated old / native | status old / native | evac. time old (s) | evac. time native (s) | diff | wall old (s) | wall native (s) |
 |---|---|---|---|---|---|---|---|---|---|
 | examples/assets/bottleneck-zone/scenario.json | 50 | 50 / 50 | 50 / 50 | completed / completed | 65.11 [62.21, 67.35] | 66.75 [65.31, 69.31] | +2.5% | 8.20 | 0.79 |
-| examples/assets/waiting-stage-corridor/scenario.json | 6 | 6 / 6 | 6 / 6 | completed / completed | 20.09 [19.08, 20.88] | 20.50 [20.21, 20.77] | +2.1% | 0.33 | 0.24 |
-| examples/cookbook/scenario_files/faster-is-slower/scenario.json | 30 | 30 / 30 | 30 / 30/6 | completed / completed/1 timeout | 38.20 [37.60, 38.85] | 39.07 [36.53, 40.39] | +2.3% | 1.92 | 1.33 |
+| examples/assets/waiting-stage-corridor/scenario.json | 6 | 6 / 6 | 6 / 6 | completed / completed | 20.92 [20.20, 21.42] | 20.93 [20.45, 21.40] | +0.0% | 0.33 | 0.14 |
+| examples/cookbook/scenario_files/faster-is-slower/scenario.json | 30 | 30 / 30 | 30 / 30 | completed / completed | 38.66 [36.92, 40.75] | 43.30 [41.63, 44.33] | +12.0% | 1.96 | 0.16 |
 | examples/cookbook/scenario_files/stage-routing-square-room/scenario.json | 10 | 10 / 10 | 10 / 10 | completed / completed | 24.07 [23.83, 24.22] | 24.27 [23.07, 26.24] | +0.9% | 0.52 | 0.19 |
 | tests/fixtures/corridor_simple.json | 10 | 10 / 10 | 10 / 10 | completed / completed | 16.32 [15.91, 17.08] | 14.94 [14.66, 15.23] | -8.4% | 0.28 | 0.03 |
 | tests/fixtures/four_start_areas/scenario.json | 40 | 40 / 40 | 40 / 40 | completed / completed | 24.77 [24.25, 25.05] | 25.04 [24.90, 25.30] | +1.1% | 0.32 | 0.07 |
@@ -92,9 +98,8 @@ set.
 
 In the first comparison native seed 45 of `waiting-stage-corridor`
 failed at set-up; with the retry of the placement it sets up and
-completes (see "Unexplained"). On `faster-is-slower`
-one native run of four times out; the times are over the three that
-complete.
+completes (see "Unexplained"). With the current model all four runs of
+`faster-is-slower` complete on both engines.
 
 ## Native only
 
@@ -111,16 +116,32 @@ others on time. From entering `desk` to leaving its hold point took
 
 ## Differences above 10 %
 
-None, on the runs that completed. `faster-is-slower` was +631 % in the
-first comparison, which took the mean over all four seeds; the difference
-was one native run that timed out at 1000 s (seed 44). Over the three
-native runs that complete the difference is +2.3 % (39.07 s against
-38.20 s). The timeout is explained below.
+- **`faster-is-slower` (+12.0 % on four seeds).** With the model it had
+  in the first comparison (`CollisionFreeSpeedModelTordeux2016`) the
+  difference was +2.3 % over the runs that completed. With the current
+  model (`CollisionFreeSpeedModel`, `neighbor_repulsion_anisotropy` 0.5)
+  it is +12.0 % on the four seeds of the table, about +8 % on seeds
+  42–49 and +6.4 % on seeds 42–61 (`changed-fis20.json`; 41.50 s against
+  38.99 s, three old runs that time out left out). The difference is at
+  the door: on seeds 42–49 the time from leaving the 0.75 m door to
+  leaving by the exit is the same on both engines (9.5–10.0 s), but the
+  flow through the door is lower on the native engine (0.92–1.11 agents/s,
+  mean 0.99, against 0.99–1.16, mean 1.07 on the old engine), which
+  accounts for the longer evacuation. Behind the door the native agents
+  walk in a narrow lane (standard deviation of y in the corridor 0.15–0.21 m
+  against 0.45–0.58 m on the old engine). This fits difference 1: the
+  native engine routes every agent along the floor field to the exit
+  area, the old engine steers each one at its own point of the 3 m wide
+  exit, so they spread out behind the door. We did not measure whether the
+  lane holds back the agent in the door; we only say the narrower lane
+  fits the lower door flow. In the first comparison this scenario read
+  +631 %, because the mean was taken over all four seeds including one
+  native run that timed out at 1000 s; the clog is explained below.
 
 ## Below 10 %, with a consistent sign
 
-No scenario differs by more than 10 %. Two groups are close to it
-and have a consistent sign; we note what the data say about them.
+Apart from `faster-is-slower`, no scenario differs by more than 10 %.
+Two groups are close to it and have a consistent sign; we note what the data say about them.
 
 - `waiting_corridor` (−9.4 %). On the native engine an agent's wait starts
   when it enters `desk`; on the old engine when it is near its point inside
@@ -131,9 +152,9 @@ and have a consistent sign; we note what the data say about them.
   through one desk this goes in the same direction as the old runs being
   2.4 s longer on average. We did not measure queueing at the desk. In the two example
   scenarios with smaller waiting areas the same measurement differs by
-  less (`waiting-stage-corridor` old 4.97 s, native 5.05 s;
+  less (`waiting-stage-corridor` old 5.20 s, native 4.76 s;
   `stage-routing-square-room` old 5.31 s, native 4.66 s) and so do the
-  evacuation times (+2.1 %, +0.9 %). The measurement takes the last frame
+  evacuation times (+0.0 %, +0.9 %). The measurement takes the last frame
   at which the agent moved less than 0.05 m over 0.5 s as its release, so
   it is good to about ±0.5 s per agent.
 - The corridor scenarios (`corridor_simple` and the seven model fixtures,
@@ -147,7 +168,7 @@ and have a consistent sign; we note what the data say about them.
 
 In other scenarios the spread goes the other way: `bottleneck-zone` 2.22 m
 old, 0.42 m native (+2.5 %), `four_start_areas` 0.70 m and 0.40 m (+1.1 %),
-`faster-is-slower` 0.78 m and 0.22 m, and `flow_near_capacity` 1.08 m and
+`faster-is-slower` 0.76 m and 0.19 m (+12.0 %, see above), and `flow_near_capacity` 1.08 m and
 0.94 m although it is 5.3 % faster on the native engine. The native engine
 removes an agent where its path first meets the exit area, the old engine
 walks it on to a point of the area (the exit of `bottleneck-zone` is
@@ -164,7 +185,9 @@ The native engine tries at most 8 positions per step for such an arrival
 
 ## Explained after a closer look
 
-- **`faster-is-slower`: a clog at the door.** In the native run of seed 44
+- **`faster-is-slower`: a clog at the door.** What follows was measured
+  with the model the scenario had in the first comparison,
+  `CollisionFreeSpeedModelTordeux2016`. In the native run of seed 44
   the last agent leaves at 17.7 s and 24 of 30 agents stand in front of
   the 0.75 m door until the run ends at 1000 s; none moves more than
   0.01 m in its last 5 s. They form an arch at the door jambs in which
@@ -179,7 +202,12 @@ The native engine tries at most 8 positions per step for such an arrival
   0.85 m door neither engine clogs on 100 seeds. In the first comparison
   we read "1 of 20 seeds on the native engine, 0 of 20 on the old one" as
   a difference between the engines; at these rates that was sampling
-  noise.
+  noise. With the current model (`CollisionFreeSpeedModel`,
+  `neighbor_repulsion_anisotropy` 0.5) native seed 44 completes in 43.16 s,
+  and over the same 200 seeds, capped at 120 s, the native engine clogs on
+  1 seed (182) and the old engine on 6 (51, 55, 59, 65, 194, 231); the
+  same order of rates as before, so we still read this as a property of the
+  model at this door.
 
 ## Unexplained
 
@@ -187,22 +215,24 @@ The native engine tries at most 8 positions per step for such an arrival
   engines place the initial agents of a start area with the same call,
   one random try of JuPedSim's `distribute_by_number`, seeded differently
   (difference 6). When the area is tight a single try fails on about one
-  seed in five. In `waiting-stage-corridor` (6 agents of radius 0.2 m in a
-  1.5 m × 1.2 m area) it failed on 43 of 200 seeds on the native engine
+  seed in five. In `waiting-stage-corridor` as it was then (6 agents of
+  radius 0.2 m in a 1.5 m × 1.2 m area) it failed on 43 of 200 seeds on the native engine
   and on 37 of 200 on the old one; the "5 of 20 against 2 of 20" of the
   first comparison was sampling noise. The native engine now tries up to
   five seeds derived from the first before it gives up; a seed that
   succeeds at the first try keeps its positions. If every try falls short,
   the set-up fails at the start area, by its v3 id, with how many of the
   agents could be placed. The old engine keeps its single try, so its
-  set-ups still fail on such seeds (none of the four seeds here).
+  set-ups still fail on such seeds. The example's start area is now
+  1.8 m × 1.2 m; placement of its initial agents succeeds on 200 of 200
+  seeds (42–241) on both engines.
 - **Held agents jitter at their hold point, on both engines.** While an agent waits at a
   hold point its position changes very little over 0.5 s, but it moves back
   and forth by a small distance every time step. The median of the per-step speed over the
   frames in which held agents stand still is 0.33–0.98 m/s on the native
   engine in `waiting_corridor` (old engine: 0.26–0.45 m/s) and
   0.46–0.66 m/s in `staircase`; in the two example scenarios it is
-  0.11–0.21 m/s on the old engine and 0.15–0.36 m/s on the native one.
+  0.14–0.23 m/s on the old engine and 0.15–0.47 m/s on the native one.
   On `waiting_corridor` seed 1 agent 1 alternates
   between two points 1.2 cm apart, one step each, which at dt = 0.01 s is
   its desired speed of 1.2 m/s. It does not change evacuation times, but a
@@ -215,9 +245,17 @@ The native engine tries at most 8 positions per step for such an arrival
 ## Performance
 
 The native engine is faster on every scenario. Over all runs of the
-scenarios both engines run, native wall time over old wall time is 0.26
-(sum of all runs); the median of the per-scenario ratios is 0.22, between
-0.09 (`socialforcemodel`) and 0.90 (`issue_15_narrow_exit`, one agent). The
+scenarios both engines run, native wall time over old wall time is 0.18
+(sum of all runs); the median of the per-scenario ratios is 0.16, between
+0.08 (`faster-is-slower`) and 0.90 (`issue_15_narrow_exit`, one agent). The
 sum is dominated by `bottleneck-zone` (8.20 s old, 0.79 s native per run).
+Before the two examples changed the sum was 0.26 and the median 0.22; one
+native run of `faster-is-slower` that went on to 1000 s weighed in then.
 Scenarios with arrivals or waits write every step to the trajectory, on
-both engines the same frames; their ratios are 0.23–0.71.
+both engines the same frames; their ratios are 0.23–0.65.
+
+None of these scenarios is large. For 500 agents on one floor (a
+30 m × 20 m room, the agents in a 19 m × 18 m start area, a 4 m exit,
+`CollisionFreeSpeedModel`, every tenth step written, seeds 42–44, at
+commit `e61990d`) a run took 49.5–52.4 s on the old engine and 2.84–2.89 s
+on the native one.
