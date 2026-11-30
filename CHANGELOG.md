@@ -83,7 +83,11 @@ earlier format are no longer loaded.
   time, no longer by the exit nearest in a straight line.
 - Several regions and connectors, closed routes, scenarios without an
   exit, targets made of separate areas and per-agent model fields in
-  agent profiles now run.
+  agent profiles now run, and `scale_agents` and
+  `max_agents_for_start_area` accept such scenarios too. The placement
+  check of `scale_agents` uses the placement of a run with the
+  scenario's seed, so it accepts a count exactly when a run places it.
+  The capacity rule takes the start area within its region.
 - `ScenarioResult.trajectory_dataframe()` always has the columns
   `frame, id, x, y, z, region` (the v3 region id), also for a scenario
   of one region, and covers all regions. Agent ids are 1..N in the order

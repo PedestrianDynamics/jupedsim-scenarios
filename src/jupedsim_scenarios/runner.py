@@ -36,30 +36,28 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import jupedsim as jps
 import numpy as np
-from shapely import wkt
 from shapely.geometry import Polygon
 
 from .agent_parameters import PER_AGENT_FIELDS, _is_number, precedence_warning
+from .agents import StartArea
 from .capacity import DEFAULT_AGENT_RADIUS, max_agents_for_start_area
 from .engine_input import (
     ENGINE_MODEL_NAMES,
     PROFILE_FIELDS,
-    engine_ids,
     model_keys,
     model_section,
-    to_engine_input,
 )
 from .format_v3 import (
     MAX_SEED,
     MODEL_TYPES,
     SAMPLED_DISTRIBUTIONS,
+    ScenarioFormatError,
     check_arrivals,
     region_polygons,
     validate,
 )
-from .geometry import area_of
+from .geometry import area_of, build_geometry
 from .population import PopulationMixError
-from .simulation_init import dry_run_static_placement
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -292,16 +290,6 @@ _AGENT_PARAM_KEYS = frozenset({
 # Radius and desired speed the engine gives an agent nothing else sets.
 _ENGINE_RADIUS = DEFAULT_AGENT_RADIUS
 _ENGINE_DESIRED_SPEED = 1.2
-
-# Engine ids as ``engine_ids`` writes them; error messages name the v3 id.
-_ENGINE_ID_RE = re.compile(r"(?<![\w-])(?:jps-[a-z]+_\d+|profile_\d+)(?![\w-])")
-
-
-def _v3_ids(text: str, data: dict) -> str:
-    """``text`` with every engine id replaced by the v3 id it stands for."""
-    names = {engine_id: v3_id for (_section, v3_id), engine_id in engine_ids(data).items()}
-    return _ENGINE_ID_RE.sub(lambda m: names.get(m.group(0), m.group(0)), text)
-
 
 # ---------------------------------------------------------------------------
 # Data classes
@@ -1323,22 +1311,23 @@ class Scenario:
                 window["number"] = _scaled_count(window["number"], factor)
 
     def _dry_run_static_placements(self, static: list[tuple[str, int, int]]) -> list[str]:
-        """Run the real placer for each static start area whose count changes."""
+        """Run the placement of a run for each static start area whose count changes.
+
+        Same streams and retries as a run with ``self.seed``, so a count passes
+        here exactly when the run places it.
+        """
         changed = [(a, requested) for a, current, requested in static if requested != current]
         if not changed:
             return []
-        engine, walkable_wkt = to_engine_input(self.raw)
-        ids = engine_ids(self.raw)
-        walkable = wkt.loads(walkable_wkt)
+        built = build_geometry(self.raw)
         failures = []
         for area_id, requested in changed:
+            start = StartArea(self.raw, area_id, built, self.seed, 0)
             try:
-                dry_run_static_placement(
-                    engine, walkable, ids["start_areas", area_id], requested, self.seed
-                )
-            except Exception as exc:
+                start.initial_positions(requested)
+            except ScenarioFormatError as exc:
                 placed = _placeable_count(exc)
-                detail = f"fits {placed}" if placed is not None else _v3_ids(str(exc), self.raw)
+                detail = f"fits {placed}" if placed is not None else str(exc)
                 failures.append(f"{area_id!r}: requested {requested}, {detail} with this seed")
         return failures
 
