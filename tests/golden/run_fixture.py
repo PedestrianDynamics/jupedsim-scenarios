@@ -1,8 +1,7 @@
 """Run one golden fixture in a fresh process.
 
-A fresh process per fixture keeps the run independent of jupedsim's
-process-global agent-id counter, which seeds part of the flow-spawn and
-direct-steering randomness.
+A fresh process per fixture keeps the run independent of anything that
+ran before it in the same process.
 """
 
 from __future__ import annotations

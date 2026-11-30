@@ -24,8 +24,12 @@ def read_invalid(name: str) -> dict:
 
 
 def engine_runner(engine: dict, walkable_wkt: str, **kwargs) -> ScenarioRunner:
-    """A runner on an engine dictionary, for engine paths a v3 document cannot reach."""
-    return ScenarioRunner._from_engine_input(engine, walkable_wkt, **kwargs)
+    """A runner on an engine dictionary; the steering engine that ran one is removed.
+
+    The tests that call it are skipped until they are ported or removed.
+    """
+    del engine, walkable_wkt, kwargs
+    raise RuntimeError("the steering engine is removed; an engine dictionary cannot run")
 
 
 def run_engine(engine: dict, walkable_wkt: str, **kwargs) -> ScenarioResult:

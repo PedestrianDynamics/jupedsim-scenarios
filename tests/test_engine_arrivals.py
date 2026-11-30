@@ -91,7 +91,7 @@ def test_windows_hold_on_a_route_too():
 
 
 def test_a_run_between_windows_with_no_agent_left_goes_on():
-    result = run_scenario(Scenario(read_valid("two_windows")), engine="native")
+    result = run_scenario(Scenario(read_valid("two_windows")))
     result.cleanup()
     assert result.success
     assert result.total_agents == 10
@@ -114,7 +114,7 @@ def test_blocked_arrival_waits_and_never_comes_early():
 def test_arrivals_still_waiting_at_max_time_are_not_counted():
     data = _slow_one_agent_area([{"start": 0, "end": 6, "number": 6}])
     data["simulation"]["max_time"] = 10.0
-    result = run_scenario(Scenario(data), engine="native", every_nth_frame=1)
+    result = run_scenario(Scenario(data), every_nth_frame=1)
     try:
         assert result.total_agents < 6
         assert result.total_agents == result.trajectory_dataframe()["id"].nunique()
@@ -131,7 +131,7 @@ def test_run_with_arrivals_not_created_is_not_a_success():
         {"start": 0, "end": 5, "number": 5},
         {"start": 25, "end": 35, "number": 10},
     ]
-    result = run_scenario(Scenario(data), engine="native")
+    result = run_scenario(Scenario(data))
     result.cleanup()
     assert result.metrics["status"] == "timeout"
     assert result.success is False
@@ -143,7 +143,7 @@ def test_run_with_arrivals_not_created_is_not_a_success():
 def test_strict_window_fails_when_blocked_at_its_due_time():
     data = _slow_one_agent_area([{"start": 0, "end": 4, "number": 4, "strict": True}])
     with pytest.raises(RuntimeError, match=STRICT_ERROR):
-        run_scenario(Scenario(data), engine="native")
+        run_scenario(Scenario(data))
 
 
 def test_strict_window_does_not_make_the_next_window_strict():
@@ -162,7 +162,7 @@ def test_strict_arrival_behind_a_backlog_fails():
         [{"start": 0, "end": 3, "number": 3}, {"start": 5, "end": 6, "number": 1, "strict": True}]
     )
     with pytest.raises(RuntimeError, match=rf"source: at time 5\.00s: a {STRICT_ERROR}"):
-        run_scenario(Scenario(data), engine="native")
+        run_scenario(Scenario(data))
 
 
 def test_initial_and_arrivals_add_up():
@@ -191,7 +191,7 @@ def test_strict_window_below_one_step_spacing_is_rejected():
     with pytest.raises(
         ScenarioFormatError, match=r"apart, below the time step dt=0\.01 s"
     ) as caught:
-        run_scenario(Scenario(data), engine="native")
+        run_scenario(Scenario(data))
     assert caught.value.path == "start_areas.source.arrivals[0]"
 
 
@@ -201,7 +201,7 @@ def test_strict_spacing_is_checked_against_the_time_step_of_the_run():
         {"start": 0, "end": 1, "number": 20, "strict": True}
     ]
     with pytest.raises(ScenarioFormatError, match=r"dt=0\.1 s"):
-        run_scenario(Scenario(data), engine="native", dt=0.1)
+        run_scenario(Scenario(data), dt=0.1)
 
 
 def test_a_strict_window_of_exactly_one_arrival_per_step_runs():
@@ -228,13 +228,13 @@ def _routed_arrivals(arrivals, boundary=None):
 def test_strict_window_below_one_step_spacing_is_rejected_on_a_route():
     data = _routed_arrivals([{"start": 0, "end": 0.005, "number": 5, "strict": True}])
     with pytest.raises(ScenarioFormatError, match=r"hall\.arrivals\[0\]: strict window .* below"):
-        run_scenario(Scenario(data), engine="native")
+        run_scenario(Scenario(data))
 
 
 def test_start_area_too_narrow_for_one_agent_stops_the_run():
     data = _routed_arrivals([{"start": 0, "end": 5, "number": 5}], boundary=_rect(1, 1, 4, 1.1))
     with pytest.raises(ScenarioFormatError, match="wide enough for one agent") as caught:
-        run_scenario(Scenario(data), engine="native")
+        run_scenario(Scenario(data))
     assert caught.value.path == "start_areas.hall"
 
 
@@ -251,7 +251,7 @@ def test_arrival_placement_error_other_than_no_room_propagates(monkeypatch):
     )
     monkeypatch.setattr(jps.Simulation, "add_agent", _failing_add(message))
     with pytest.raises(ScenarioFormatError, match="not in allowed range") as caught:
-        run_scenario(Scenario(read_valid("two_windows")), engine="native")
+        run_scenario(Scenario(read_valid("two_windows")))
     assert caught.value.path == "start_areas.source.arrivals"
 
 
@@ -261,7 +261,7 @@ def test_arrival_without_room_waits(monkeypatch):
     data = read_valid("two_windows")
     data["simulation"]["max_time"] = 2.0
     data["start_areas"]["source"]["arrivals"] = [{"start": 0, "end": 5, "number": 5}]
-    result = run_scenario(Scenario(data), engine="native")
+    result = run_scenario(Scenario(data))
     result.cleanup()
     assert result.total_agents == 0
     assert result.arrivals_not_created == 5
@@ -347,7 +347,7 @@ def test_premovement_is_the_same_on_a_second_run_and_after_another_scenario():
     assert _release_waits(data, until=82) == first
     other = read_valid("waiting_corridor")
     other["simulation"]["max_time"] = 5.0
-    run_scenario(Scenario(other), engine="native").cleanup()
+    run_scenario(Scenario(other)).cleanup()
     assert _release_waits(data, until=82) == first
 
 
@@ -509,7 +509,7 @@ def test_a_profile_field_the_model_does_not_have_names_itself(field, message):
     data = _profile_with_time_gap({"initial": {"number": 4}})
     data["agent_profiles"]["plain"][field] = _constant(1.0)
     with pytest.raises(ScenarioFormatError, match=message) as caught:
-        run_scenario(Scenario(data), engine="native")
+        run_scenario(Scenario(data))
     assert caught.value.path == f"agent_profiles.plain.{field}"
 
 
@@ -543,7 +543,7 @@ def test_a_model_level_parameter_in_a_profile_names_itself():
     data["model"]["type"] = "CollisionFreeSpeedModelTordeux2016"
     data["agent_profiles"]["plain"]["strength_neighbor_repulsion"] = _constant(1.0)
     with pytest.raises(ScenarioFormatError, match="is a model-level parameter") as caught:
-        run_scenario(Scenario(data), engine="native")
+        run_scenario(Scenario(data))
     assert caught.value.path == "agent_profiles.plain.strength_neighbor_repulsion"
 
 
@@ -646,7 +646,7 @@ def test_a_timeout_with_agents_waiting_queued_and_not_created_adds_up():
     assert counts["declared"] == counts["created"] + counts["arrivals_not_created"]
     assert counts["created"] == counts["evacuated"] + counts["remaining"]
 
-    result = run_scenario(Scenario(data), engine="native")
+    result = run_scenario(Scenario(data))
     result.cleanup()
     assert result.metrics["status"] == "timeout"
     assert result.success is False

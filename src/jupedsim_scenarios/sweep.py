@@ -90,6 +90,20 @@ def _run_trial(
         )
 
 
+def _pairs(mapping: Mapping[int, Any] | None) -> list[list[Any]] | None:
+    """``mapping`` as ``[key, value]`` pairs; JSON would turn its int keys into strings."""
+    if mapping is None:
+        return None
+    return [[key, value] for key, value in mapping.items()]
+
+
+def _from_pairs(pairs: list[list[Any]] | None) -> dict[int, Any] | None:
+    """The int-keyed dict :func:`_pairs` wrote."""
+    if pairs is None:
+        return None
+    return {int(key): value for key, value in pairs}
+
+
 def _walkable_or_none(scenario: Scenario):
     """The walkable polygon, or ``None`` for a scenario with several regions."""
     try:
@@ -194,7 +208,7 @@ class SweepResult:
         return sum(t.result.cleanup() for t in self.trials)
 
     def save(self, path: str | pathlib.Path) -> None:
-        """Persist sweep metadata (axes, seeds, per-trial paths + metrics) as JSON.
+        """Persist sweep metadata (axes, seeds, per-trial paths, metrics, id maps) as JSON.
 
         The trajectory files themselves are NOT moved — they stay
         where ``run_sweep``'s ``output_dir`` put them. Pair with
@@ -213,6 +227,8 @@ class SweepResult:
                     "seed": t.seed,
                     "trajectory_path": t.result.trajectory_file,
                     "metrics": dict(t.result.metrics),
+                    "agent_ids": _pairs(t.result.agent_ids),
+                    "region_names": _pairs(t.result.region_names),
                 }
                 for t in self.trials
             ],
@@ -239,6 +255,8 @@ class SweepResult:
                 result=ScenarioResult(
                     metrics=dict(t["metrics"]),
                     trajectory_file=t.get("trajectory_path"),
+                    agent_ids=_from_pairs(t.get("agent_ids")),
+                    region_names=_from_pairs(t.get("region_names")),
                 ),
             )
             for t in data["trials"]

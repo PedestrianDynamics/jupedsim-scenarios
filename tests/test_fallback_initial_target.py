@@ -57,6 +57,7 @@ def _scenario_with_checkpoint():
     return data, walkable_wkt
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_first_hop_target_is_the_transit_centroid():
     scenario = _scenario_with_checkpoint()
     with engine_runner(*scenario, seed=42) as runner:

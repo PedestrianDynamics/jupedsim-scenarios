@@ -1,6 +1,8 @@
-"""The engine on native JuPedSim targets and routes (``engine="native"``)."""
+"""The engine on native JuPedSim targets and routes."""
 
 import copy
+import json
+from pathlib import Path
 
 import pytest
 from format_helpers import bare_document, read_valid
@@ -17,7 +19,7 @@ def _rect(x0, y0, x1, y1):
 
 def _run(data, **kwargs):
     kwargs.setdefault("every_nth_frame", 1)
-    result = run_scenario(Scenario(data), engine="native", **kwargs)
+    result = run_scenario(Scenario(data), **kwargs)
     return result, result.trajectory_dataframe()
 
 
@@ -69,19 +71,19 @@ def test_staircase_agents_cross_every_region_downwards():
         assert rows["z"].iloc[-1] == pytest.approx(0.0)
 
 
+WALLED_FLOOR = (
+    Path(__file__).parent / "golden" / "fixtures" / "exit_by_travel_time" / "scenario.json"
+)
+
+
 def _walled_floor():
-    """Exit ``behind`` is nearest in a straight line but walled off; ``open`` is not."""
-    data = bare_document(50, 40, max_time=120)
-    data["geometry"]["regions"][0]["holes"] = [_rect(4, 0.8, 5, 39.2)]
-    data["exits"] = {
-        "behind": {"areas": [{"region": "floor", "boundary": _rect(0, 19, 1, 21)}]},
-        "open": {"areas": [{"region": "floor", "boundary": _rect(49, 19, 50, 21)}]},
-    }
-    # Off-centre, away from the line y = 20 through both exits.
-    data["start_areas"] = {
-        "crowd": {"region": "floor", "boundary": _rect(18, 23, 22, 27), "initial": {"number": 8}}
-    }
-    return data
+    """Exit ``behind`` is nearest in a straight line but walled off; ``open`` is not.
+
+    A 50 m x 40 m floor with a wall at x = 4..5 in front of ``behind``; the
+    start area of 8 agents lies off-centre, away from the line y = 20
+    through both exits. The golden run records it too.
+    """
+    return json.loads(WALLED_FLOOR.read_text())
 
 
 def test_agents_without_a_route_take_the_exit_with_the_lower_travel_time():
@@ -197,7 +199,7 @@ def test_a_geometry_with_unreachable_cells_names_the_geometry():
     }
 
     with pytest.raises(ScenarioFormatError, match="could not be reached") as caught:
-        run_scenario(Scenario(data), engine="native")
+        run_scenario(Scenario(data))
     assert caught.value.path == "geometry"
 
 
@@ -215,7 +217,7 @@ def test_reaching_max_time_with_agents_left_is_a_timeout():
     assert result.arrivals_not_created == 0
 
 
-def test_default_engine_keeps_the_four_column_table():
+def test_one_region_table_has_z_region_and_run_local_ids():
     data = bare_document(10, 10)
     data["exits"] = {"door": {"areas": [{"region": "floor", "boundary": _rect(9, 4, 10, 6)}]}}
     data["start_areas"] = {
@@ -224,4 +226,6 @@ def test_default_engine_keeps_the_four_column_table():
 
     table = run_scenario(Scenario(data)).trajectory_dataframe()
 
-    assert list(table.columns) == ["frame", "id", "x", "y"]
+    assert list(table.columns) == ["frame", "id", "x", "y", "z", "region"]
+    assert set(table["region"]) == {"floor"}
+    assert sorted(table["id"].unique()) == [1, 2, 3]

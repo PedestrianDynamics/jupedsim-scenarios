@@ -16,6 +16,8 @@ becomes the only one.
   their rows and the numbers quoted for them are from a run at commit
   `e61990d` with the same script.
 - Command: `.venv/bin/python scripts/compare_engines.py <output.json>`.
+  The script needs both engines; it was removed when the native engine
+  became the only one and is in git up to commit `80aea1b`.
 - Scenarios: the v3 files git tracks under `tests/` and `examples/`,
   except `tests/format/invalid/`. The two scenarios that exist twice under
   `examples/` (`assets/` and `cookbook/scenario_files/`, same content) ran
@@ -258,4 +260,13 @@ None of these scenarios is large. For 500 agents on one floor (a
 30 m × 20 m room, the agents in a 19 m × 18 m start area, a 4 m exit,
 `CollisionFreeSpeedModel`, every tenth step written, seeds 42–44, at
 commit `e61990d`) a run took 49.5–52.4 s on the old engine and 2.84–2.89 s
-on the native one.
+on the native one. The runs are not like for like: they simulate 98.7–101.0 s
+on the old engine and 67.8 s on the native one, so per simulated second the
+native engine is about 12 times faster. The shorter evacuation is not where
+agents are removed: on seed 42 the flow across x = 28 m, 1.5 m before the
+exit, is 5.65 agents/s on the old engine and 8.90 on the native one
+(10–90 % of the agents), and already 7.59 against 11.62 across the edge of
+the start area. Near the exit the native agents spread wider (standard
+deviation of y beyond x = 25 m 2.45 m against 1.67 m), which fits
+difference 1 as in the corridor scenarios; we have not measured more and
+this scenario is not in the tables above.

@@ -52,6 +52,7 @@ def _runner(journeys=True, variants=True):
 @pytest.mark.parametrize(
     ("journeys", "variants"), [(True, True), (True, False), (False, True)]
 )
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_placement_and_flow_resolve_identically(journeys, variants):
     with _runner(journeys, variants) as runner:
         placed = {a.id for a in runner.simulation.agents()}

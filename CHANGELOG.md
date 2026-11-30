@@ -21,12 +21,7 @@ earlier format are no longer loaded.
   with regions and connectors, exits and waypoints made of areas, zones,
   start areas with an initial population and arrival windows, agent
   profiles, routes, and an `editor` object the library ignores and
-  keeps. The reference page is `docs/source/format.rst`. The library
-  runs single-region scenarios; several regions, connectors, a scenario
-  without an exit, closed routes, routes that name a target twice,
-  separate areas of one target and profile fields other than radius and
-  desired speed are valid in the file and rejected at run time with a
-  `ScenarioFormatError`.
+  keeps. The reference page is `docs/source/format.rst`.
 - Each value has one place in the file. Model-level parameters go in
   `model.parameters` and per-agent fields in `model.agent_defaults`; a
   name in the other section is rejected with the section it belongs to.
@@ -75,6 +70,28 @@ earlier format are no longer loaded.
 
 ### Changed
 
+- Scenarios run on JuPedSim's own targets and routes. Agents are routed
+  to the area of their next target by JuPedSim's floor field instead of
+  being steered to a point of it, a wait starts when an agent enters the
+  waypoint, and an exit with a throughput limit lets agents through one
+  at a time in the order they arrive. Results therefore differ from
+  earlier runs of the same scenario and seed; the comparison of the two
+  ways on the scenarios of the repository is in
+  `docs/dev/2026-11-29-engine-comparison.md`. `run_scenario` and
+  `ScenarioRunner` have no `engine` argument.
+- An agent without a route leaves by the exit with the lowest travel
+  time, no longer by the exit nearest in a straight line.
+- Several regions and connectors, closed routes, scenarios without an
+  exit, targets made of separate areas and per-agent model fields in
+  agent profiles now run.
+- `ScenarioResult.trajectory_dataframe()` always has the columns
+  `frame, id, x, y, z, region` (the v3 region id), also for a scenario
+  of one region, and covers all regions. Agent ids are 1..N in the order
+  the agents were created in this run, in the table, in
+  `ScenarioResult.visualise()` and in a sweep saved and loaded again.
+- If the initial agents of a start area do not fit at the first random
+  placement, we try again with up to four more seeds derived from the
+  run's seed before the set-up fails.
 - `pandas` and `pedpy` are no longer installed with the library. They
   are part of the `viz` extra: `pandas` for
   `ScenarioResult.trajectory_dataframe()` and `SweepResult.to_dataframe()`,

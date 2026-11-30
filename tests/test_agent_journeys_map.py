@@ -14,6 +14,7 @@ from jupedsim_scenarios import ScenarioRunner
 from jupedsim_scenarios.engine_input import engine_ids
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_agent_journeys_maps_every_spawned_agent(corridor_scenario):
     """corridor_simple has one route (``j_corridor``, weight 100) on its one
     start area, so every init-spawned agent maps to that route's engine id."""

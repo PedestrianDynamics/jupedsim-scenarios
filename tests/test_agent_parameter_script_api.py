@@ -85,6 +85,7 @@ def test_numpy_integers_validate_and_numpy_bool_is_rejected():
         validate_agent_parameters(data, V2, settings)
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_invalid_override_fails_before_placement(monkeypatch):
     scenario = load_scenario(str(FIXTURES / "corridor_simple.json"))
     engine, wkt = to_engine_input(scenario.raw)

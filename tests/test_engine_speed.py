@@ -64,7 +64,7 @@ def test_a_zone_halves_the_speed_inside_and_restores_it_after(model):
         "slow": {"region": "floor", "speed_factor": 0.5, "boundary": _rect(15, 0, 25, 6)}
     }
 
-    result = run_scenario(Scenario(data), engine="native", every_nth_frame=1)
+    result = run_scenario(Scenario(data), every_nth_frame=1)
     table = result.trajectory_dataframe()
 
     assert result.success and result.agents_evacuated == 4
@@ -93,7 +93,7 @@ def test_no_agent_moves_before_its_premovement_time(model):
     data = _corridor(model)
     _apart(data, {"distribution": "uniform", "a": 10.0, "b": 12.0})
 
-    result = run_scenario(Scenario(data), engine="native", every_nth_frame=1)
+    result = run_scenario(Scenario(data), every_nth_frame=1)
     table = result.trajectory_dataframe()
 
     assert result.success and result.agents_evacuated == 6

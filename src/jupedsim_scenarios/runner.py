@@ -1,7 +1,7 @@
 """Load, edit and run scenario files of format v3.
 
-``Scenario`` holds the v3 document; ``ScenarioRunner`` translates it with
-``engine_input`` and steps it on the primitives of ``simulation_init``.
+``Scenario`` holds the v3 document; ``ScenarioRunner`` runs it on native
+JuPedSim targets and routes (:mod:`jupedsim_scenarios.engine`).
 
 Usage::
 
@@ -26,14 +26,12 @@ import logging
 import numbers
 import os
 import pathlib
-import random
 import re
 import tempfile
 import warnings
-import zlib
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from types import MappingProxyType, SimpleNamespace
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 import jupedsim as jps
@@ -43,16 +41,6 @@ from shapely.geometry import Polygon
 
 from .agent_parameters import PER_AGENT_FIELDS, _is_number, precedence_warning
 from .capacity import DEFAULT_AGENT_RADIUS, max_agents_for_start_area
-from .direct_steering_runtime import (
-    advance_path_target,
-    assign_agent_target,
-    check_stage_reached,
-    ensure_agent_speed_state,
-    extract_agent_xy,
-    sample_wait_time,
-    set_agent_desired_speed,
-    update_checkpoint_speed,
-)
 from .engine_input import (
     ENGINE_MODEL_NAMES,
     PROFILE_FIELDS,
@@ -71,17 +59,7 @@ from .format_v3 import (
 )
 from .geometry import area_of
 from .population import PopulationMixError
-from .simulation_init import (
-    _find_nearest_exit,
-    _random_point_in_polygon,
-    add_steered_agent,
-    build_agent_path_state,
-    build_geometry,
-    create_agent_state,
-    dry_run_static_placement,
-    initialize_simulation_from_json,
-    sample_flow_arrival,
-)
+from .simulation_init import dry_run_static_placement
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -155,26 +133,6 @@ def _build_model(model_type: str, sim_params: dict):
     if builder is None:
         raise ValueError(f"Unknown model type: {model_type}. Available: {list(_MODEL_BUILDERS)}")
     return builder(sim_params)
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-def _stable_flow_rng_offset(flow_dist: dict, fallback_index: int) -> int:
-    """Stable per-source seed offset for flow-spawn parameter sampling.
-
-    The offset is derived from the distribution's stable identity
-    (``dist_key`` or ``dist_index``) so reordering or adding sources does
-    not shift seeds for unrelated sources sharing the same scenario seed.
-    """
-    dist_key = flow_dist.get("dist_key")
-    if dist_key:
-        return zlib.crc32(str(dist_key).encode()) % (2**31)
-    dist_index = flow_dist.get("dist_index")
-    if dist_index is not None:
-        return int(dist_index) + 1
-    return fallback_index + 1
 
 
 # ---------------------------------------------------------------------------
@@ -345,17 +303,6 @@ def _v3_ids(text: str, data: dict) -> str:
     return _ENGINE_ID_RE.sub(lambda m: names.get(m.group(0), m.group(0)), text)
 
 
-@contextlib.contextmanager
-def _errors_name_v3_ids(data: dict | None):
-    """Rewrite engine ids to v3 ids in the message of an exception passing through."""
-    try:
-        yield
-    except Exception as exc:
-        if data is not None and exc.args and isinstance(exc.args[0], str):
-            exc.args = (_v3_ids(exc.args[0], data), *exc.args[1:])
-        raise
-
-
 # ---------------------------------------------------------------------------
 # Data classes
 # ---------------------------------------------------------------------------
@@ -376,7 +323,7 @@ def _region_paths(trajectories, shown: list[str]) -> list[tuple[list[float], lis
     if not isinstance(trajectories, ScenarioResult) or trajectories.region_names is None:
         raise ValueError(
             "trajectories on a scenario with several regions need the ScenarioResult "
-            "of a run with engine='native', which records each point's region"
+            "of a run, which records each point's region"
         )
     table = trajectories.trajectory_dataframe().sort_values(["id", "frame"])
     table = table[table["region"].isin(shown)]
@@ -667,7 +614,7 @@ class Scenario:
         with the elements that lie in it. A scenario with several floor
         regions draws one panel per floor, each connector on the panel of the
         floor it starts from; trajectories are split by region, so they must
-        come from a run on the native engine.
+        be the ``ScenarioResult`` of a run.
 
         Returns the matplotlib Axes so callers can further customise the
         figure; a list of Axes, one per floor, when there are several panels.
@@ -1453,8 +1400,9 @@ class ScenarioResult:
 
     metrics: dict[str, Any]
     trajectory_file: str | None = None
-    # Set by the native engine: JuPedSim agent id -> run-local id, and
-    # JuPedSim region id -> v3 region id. Its table covers all regions.
+    # Set by the runner: JuPedSim agent id -> run-local id, and JuPedSim
+    # region id -> v3 region id. Without them (a result built by hand) the
+    # table is the first region's, with JuPedSim's ids.
     agent_ids: dict[int, int] | None = None
     region_names: dict[int, str] | None = None
 
@@ -1520,8 +1468,8 @@ class ScenarioResult:
     def trajectory_dataframe(self):
         """Load trajectory data into a pandas DataFrame.
 
-        Columns: frame, id, x, y; on the native engine also z and region
-        (the v3 region id), for all regions, with run-local agent ids.
+        Columns: frame, id, x, y, z and region (the v3 region id), for all
+        regions, with run-local agent ids 1..N.
         """
         import pandas as pd
 
@@ -1557,8 +1505,10 @@ class ScenarioResult:
         renders inline in Jupyter with no extra steps — just
         ``result.visualise()`` as the last line of a cell.
 
-        Trajectory, frame rate and geometry are read straight from the run's
-        trajectory file. ``radius`` is the drawn agent radius in metres.
+        Trajectory, frame rate and geometry are read from the run's
+        trajectory file; agents carry their run-local ids. A scenario with
+        several regions is not supported yet. ``radius`` is the drawn agent
+        radius in metres.
 
         ``every_nth_frame`` subsamples frames so long runs stay light. Left at
         ``None`` (the default) it is chosen automatically so the animation
@@ -1570,12 +1520,9 @@ class ScenarioResult:
         produces a self-contained, interactive page; any other suffix is
         passed to plotly's static image export.
         """
-        from jupedsim.internal.notebook_utils import animate, read_hdf5_file
+        from jupedsim.internal.notebook_utils import animate
 
-        if not self.trajectory_file or not os.path.exists(self.trajectory_file):
-            raise FileNotFoundError("No trajectory file available")
-
-        traj, area = read_hdf5_file(self.trajectory_file)
+        traj, area = self._pedpy_trajectory()
 
         if every_nth_frame is None:
             n_frames = int(traj.data["frame"].nunique())
@@ -1600,6 +1547,25 @@ class ScenarioResult:
             else:
                 fig.write_image(str(save_path))
         return fig
+
+    def _pedpy_trajectory(self):
+        """pedpy trajectory with run-local ids and the walkable area of the only region."""
+        import pandas as pd
+        import pedpy
+
+        if not self.trajectory_file or not os.path.exists(self.trajectory_file):
+            raise FileNotFoundError("No trajectory file available")
+        with jps.Hdf5TrajectoryLoader(pathlib.Path(self.trajectory_file)) as loader:
+            region_ids = loader.load_region_ids()
+            if len(region_ids) != 1:
+                raise ValueError("visualise() of a scenario with several regions is not supported yet")
+            region = loader.load_region_trajectory(region_ids[0])
+        data = self._load_trajectory()
+        table = pd.DataFrame({name: data[name] for name in ("id", "frame", "x", "y")})
+        return (
+            pedpy.TrajectoryData(data=table, frame_rate=region["fps"]),
+            pedpy.WalkableArea(region["wkt"]),
+        )
 
     def cleanup(self) -> int:
         """Delete the trajectory file.
@@ -1692,503 +1658,6 @@ def save_scenario(scenario: Scenario, path: str | os.PathLike) -> None:
         archive.writestr(_SCENARIO_FILE, text)
 
 
-# ---------------------------------------------------------------------------
-# Per-tick loop helpers
-# ---------------------------------------------------------------------------
-# Each helper owns one slice of what the main loop in ``run_scenario``
-# does on every tick. They mutate the dicts/lists passed in (agent
-# counters, wait-state, throughput trackers) in place and return
-# nothing — keep that contract when adding new ones, otherwise the
-# behavioral parity with the upstream loop is easy to break.
-
-
-def _select_journey_variant(distribution_journeys, rng):
-    """Weighted pick over a distribution's journey variants."""
-    total_weight = sum(
-        v["variant_data"]["percentage"] for v in distribution_journeys
-    )
-    rand_val = rng.random() * total_weight
-    cumulative = 0.0
-    for variant_info in distribution_journeys:
-        cumulative += variant_info["variant_data"]["percentage"]
-        if rand_val <= cumulative:
-            return variant_info
-    return distribution_journeys[0]
-
-
-def _require_entry_stage(selected_variant, spawning_info) -> None:
-    """Reject a variant none of whose entry stages exists in the scenario."""
-    stage_map = spawning_info["stage_map"]
-    if any(stage_map.get(stage, -1) != -1 for stage in selected_variant.get("entry_stages", [])):
-        return
-    raise ValueError(
-        "No valid entry stage for variant "
-        f"{selected_variant.get('variant_name', selected_variant.get('id'))}"
-    )
-
-
-def _exit_wait_info(
-    *, exit_id, exit_info, direct_steering_info, agent_id, seed
-) -> dict[str, Any]:
-    """Build the path-state record for an agent steered straight to an exit."""
-    base_seed = seed + agent_id * 9973
-    target = _random_point_in_polygon(
-        exit_info["polygon"], random.Random(base_seed)
-    )
-    stage_configs = {
-        sk: {
-            "polygon": info.get("polygon"),
-            "stage_type": info.get("stage_type", "exit"),
-            "waiting_time": float(info.get("waiting_time", 0.0)),
-            "waiting_time_distribution": info.get(
-                "waiting_time_distribution", "constant"
-            ),
-            "waiting_time_std": float(info.get("waiting_time_std", 1.0)),
-            "enable_throughput_throttling": bool(
-                info.get("enable_throughput_throttling", False)
-            ),
-            "max_throughput": float(info.get("max_throughput", 1.0)),
-            "speed_factor": float(info.get("speed_factor", 1.0)),
-        }
-        for sk, info in direct_steering_info.items()
-    }
-    return {
-        "mode": "path",
-        "path_choices": {},
-        "stage_configs": stage_configs,
-        "current_origin": exit_id,
-        "current_target_stage": exit_id,
-        "target": target,
-        "target_assigned": False,
-        "state": "to_target",
-        "wait_until": None,
-        "inside_since": None,
-        "reach_penetration": 0.25,
-        "reach_dwell_seconds": 0.2,
-        "step_index": 0,
-        "base_seed": base_seed,
-    }
-
-
-def _spawn_flow_agents(
-    *,
-    simulation,
-    current_time: float,
-    seed: int,
-    spawning_info: dict,
-    direct_steering_info: dict,
-    agent_wait_info: dict | None,
-    agent_radii: dict,
-    flow_variant_rng,
-    flow_param_rngs: dict,
-    pending_flow_samples: dict,
-) -> None:
-    """Create, per source, the next arrival whose due time has come.
-
-    At most one agent per source and step: a blocked arrival waits for the
-    first step with room, and the arrivals behind it keep their due times.
-    """
-    flow_distributions = spawning_info["flow_distributions"]
-    agent_counter_per_source = spawning_info["agent_counter_per_source"]
-
-    for source_id, flow_dist in enumerate(flow_distributions):
-        arrival = _due_arrival(flow_dist, agent_counter_per_source[source_id], current_time)
-        if arrival is None:
-            continue
-
-        # Sample radius / v0 ONCE per logical agent and cache it
-        # across ticks: an agent that fails all candidate positions
-        # reuses the same draw on the next attempt rather than being
-        # redrawn (which biases the realized distribution against
-        # values that are harder to place).
-        base_flow_params = flow_dist["params"]
-        if source_id not in pending_flow_samples:
-            pending_flow_samples[source_id] = sample_flow_arrival(
-                base_flow_params, flow_param_rngs[source_id]
-            )
-        pending_radius, pending_v0 = pending_flow_samples[source_id]
-        flow_params = {
-            **base_flow_params,
-            "radius": pending_radius,
-            "v0": pending_v0,
-        }
-        premovement = _arrival_premovement(flow_dist, arrival, current_time, pending_v0)
-        if premovement is not None:
-            flow_params["v0"] = 0.0
-
-        spawned = _try_spawn_one_flow_agent(
-            simulation=simulation,
-            seed=seed,
-            source_id=source_id,
-            flow_dist=flow_dist,
-            flow_params=flow_params,
-            spawning_info=spawning_info,
-            direct_steering_info=direct_steering_info,
-            agent_wait_info=agent_wait_info,
-            agent_radii=agent_radii,
-            flow_variant_rng=flow_variant_rng,
-            premovement=premovement,
-        )
-        if spawned:
-            agent_counter_per_source[source_id] += 1
-            pending_flow_samples.pop(source_id, None)
-        _fail_if_strict_overdue(
-            flow_dist, agent_counter_per_source[source_id], source_id, current_time, spawning_info
-        )
-
-
-def _due_arrival(flow_dist: dict, spawned: int, current_time: float) -> int | None:
-    """Index of the source's next arrival if its due time has come, else None."""
-    due_times = flow_dist["arrival_times"]
-    if spawned >= len(due_times) or current_time < due_times[spawned]:
-        return None
-    return spawned
-
-
-def _arrival_premovement(
-    flow_dist: dict, arrival: int, current_time: float, desired_speed: float
-) -> dict | None:
-    """Pre-movement entry for an arrival created now, or None without one.
-
-    The arrival's clock starts at its creation, so its release time is the
-    creation time plus its sampled pre-movement time.
-    """
-    times = flow_dist.get("arrival_premovement")
-    if not times:
-        return None
-    return {
-        "premovement_time": current_time + float(times[arrival]),
-        "desired_speed": desired_speed,
-        "activated": False,
-    }
-
-
-def _fail_if_strict_overdue(
-    flow_dist: dict,
-    spawned: int,
-    source_id: int,
-    current_time: float,
-    spawning_info: dict,
-) -> None:
-    """Stop the run when a strict arrival due by now is still not created.
-
-    Called after this step's attempt: any arrival still waiting with its due
-    time reached misses the first step at or after it, be it for lack of
-    room or behind a backlog of earlier arrivals.
-    """
-    due_times = flow_dist["arrival_times"]
-    strict = flow_dist["arrival_strict"]
-    waiting = range(spawned, len(due_times))
-    overdue = itertools.takewhile(lambda i: due_times[i] <= current_time, waiting)
-    if not any(strict[i] for i in overdue):
-        return
-    positions = spawning_info["starting_pos_per_source"][source_id]
-    raise RuntimeError(
-        f"Failed to spawn agent for flow source {source_id} at time {current_time:.2f}s: "
-        f"a strict arrival is not created at its due time. "
-        f"Its {len(positions)} spawn positions are blocked or held by earlier arrivals. "
-        f"This indicates the spawn area is too crowded or blocked by other agents. "
-        f"Consider: 1) Increasing spawn area size, 2) Reducing spawn rate, "
-        f"3) Adding more spawn positions, or 4) Checking for obstacles in spawn area."
-    )
-
-
-def _next_agent_ordinal(spawning_info: dict) -> int:
-    """Count one more ``add_agent`` call of this run and return the count.
-
-    Arrivals seed their randomness from this ordinal instead of JuPedSim's
-    agent id, which counts per process. The count starts at the number of
-    initial agents and includes calls JuPedSim rejects, as its id counter
-    does, so in a fresh process the ordinal equals the agent id.
-    """
-    spawning_info["agent_ordinal"] += 1
-    return spawning_info["agent_ordinal"]
-
-
-def _try_spawn_one_flow_agent(
-    *,
-    simulation,
-    seed,
-    source_id,
-    flow_dist,
-    flow_params,
-    spawning_info,
-    direct_steering_info,
-    agent_wait_info,
-    agent_radii,
-    flow_variant_rng,
-    premovement=None,
-) -> bool:
-    """Try every starting position for this source until one accepts.
-
-    Returns True on a successful spawn, False if every position failed
-    (in which case the outer loop stops trying this source for this
-    tick — matches the original control flow).
-    """
-    starting_positions = spawning_info["starting_pos_per_source"][source_id]
-    agent_counter_per_source = spawning_info["agent_counter_per_source"]
-    selected_variant = None
-    selected_variant_info = None
-
-    for j in range(len(starting_positions)):
-        pos_index = (agent_counter_per_source[source_id] + j) % len(starting_positions)
-        position = starting_positions[pos_index]
-
-        try:
-            agent_state = create_agent_state(
-                model_type=spawning_info["model_type"],
-                params=flow_params,
-                global_params=spawning_info["global_parameters"],
-            )
-            exit_stage_id = None
-
-            if flow_dist.get("journey_info"):
-                selected_variant_info = _select_journey_variant(
-                    flow_dist["journey_info"], flow_variant_rng
-                )
-                selected_variant = selected_variant_info["variant_data"]
-                _require_entry_stage(selected_variant, spawning_info)
-            else:
-                exit_stage_id = _find_nearest_exit(
-                    position,
-                    stage_map=spawning_info.get("stage_map"),
-                    exits=spawning_info.get("exits"),
-                    exit_geometries=spawning_info.get("exit_geometries"),
-                )
-
-            ordinal = _next_agent_ordinal(spawning_info)
-            agent_id = add_steered_agent(simulation, position, agent_state)
-            agent_radii[agent_id] = flow_params.get("radius", 0.2)
-            if premovement is not None:
-                spawning_info["premovement_times"][agent_id] = {**premovement, "position": position}
-
-            if (
-                selected_variant
-                and agent_wait_info is not None
-                and direct_steering_info
-            ):
-                path_state = build_agent_path_state(
-                    variant_data=selected_variant,
-                    journey_key=(
-                        selected_variant_info.get("original_journey_id")
-                        if selected_variant_info
-                        else None
-                    ),
-                    transitions=spawning_info.get("transitions", []),
-                    direct_steering_info=direct_steering_info,
-                    waypoint_routing=spawning_info.get("waypoint_routing", {}),
-                    seed=seed,
-                    agent_id=ordinal,
-                    agent_radius=float(flow_params.get("radius", 0.2)),
-                )
-                if path_state:
-                    agent_wait_info[agent_id] = path_state
-            elif (
-                not selected_variant
-                and agent_wait_info is not None
-                and direct_steering_info
-            ):
-                stage_id_to_exit = {
-                    v: k for k, v in spawning_info.get("stage_map", {}).items()
-                }
-                # The nearest exit comes back as its key or as its stage id.
-                exit_id = stage_id_to_exit.get(exit_stage_id, exit_stage_id)
-                if exit_id and exit_id in direct_steering_info:
-                    agent_wait_info[agent_id] = _exit_wait_info(
-                        exit_id=exit_id,
-                        exit_info=direct_steering_info[exit_id],
-                        direct_steering_info=direct_steering_info,
-                        agent_id=ordinal,
-                        seed=seed,
-                    )
-
-            return True
-        except jps.SimulationError as exc:
-            if not _is_no_room(exc):
-                raise
-            continue
-
-    return False
-
-
-def _is_no_room(error: Exception) -> bool:
-    """JuPedSim rejected a placement because an agent or a wall is too close."""
-    return "too close to" in str(error)
-
-
-def _apply_premovement(
-    *,
-    simulation,
-    current_time: float,
-    premovement_times: dict,
-    agent_speed_state: dict,
-) -> None:
-    """Release agents whose premovement timer has elapsed."""
-    for agent in simulation.agents():
-        agent_id = agent.id
-        entry = premovement_times.get(agent_id)
-        if entry is None or entry["activated"]:
-            continue
-        if current_time < entry["premovement_time"]:
-            continue
-        desired_speed = entry["desired_speed"]
-        set_agent_desired_speed(agent, desired_speed)
-        speed_state = ensure_agent_speed_state(
-            agent_speed_state, agent_id, agent
-        )
-        speed_state["original_speed"] = float(desired_speed)
-        speed_state["active_checkpoint"] = None
-        entry["activated"] = True
-
-
-def _advance_direct_steering(
-    *,
-    simulation,
-    agent_speed_state: dict,
-    direct_steering_info: dict,
-) -> None:
-    """Apply per-tick checkpoint-speed updates and prune dead agents."""
-    live_agent_ids: set[int] = set()
-    for agent in simulation.agents():
-        agent_id = int(agent.id)
-        live_agent_ids.add(agent_id)
-        x, y = extract_agent_xy(agent)
-        if x is None or y is None:
-            continue
-        update_checkpoint_speed(
-            agent_speed_state, direct_steering_info,
-            agent_id, agent, None, None, x, y,
-        )
-    for tracked_agent_id in list(agent_speed_state.keys()):
-        if tracked_agent_id not in live_agent_ids:
-            agent_speed_state.pop(tracked_agent_id, None)
-
-
-def _advance_path_following(
-    *,
-    simulation,
-    current_time: float,
-    agent_wait_info: dict,
-    agent_speed_state: dict,
-    direct_steering_info: dict,
-    checkpoint_throughput_tracker: dict,
-) -> None:
-    """Drive each path-mode agent through its to_target / waiting / done states."""
-    agents_by_id = {agent.id: agent for agent in simulation.agents()}
-    for agent_id, wait_info in list(agent_wait_info.items()):
-        if wait_info.get("mode") != "path":
-            continue
-        agent = agents_by_id.get(agent_id)
-        if agent is None:
-            continue
-        x, y = extract_agent_xy(agent)
-        if x is None or y is None:
-            continue
-        wait_info["current_position"] = (x, y)
-        _step_path_agent(
-            simulation=simulation,
-            current_time=current_time,
-            agent=agent,
-            agent_id=agent_id,
-            wait_info=wait_info,
-            x=x,
-            y=y,
-            agent_speed_state=agent_speed_state,
-            direct_steering_info=direct_steering_info,
-            checkpoint_throughput_tracker=checkpoint_throughput_tracker,
-        )
-
-
-def _step_path_agent(
-    *,
-    simulation,
-    current_time,
-    agent,
-    agent_id,
-    wait_info,
-    x,
-    y,
-    agent_speed_state,
-    direct_steering_info,
-    checkpoint_throughput_tracker,
-) -> None:
-    state = wait_info.get("state", "to_target")
-    current_target_stage = wait_info.get("current_target_stage")
-    stage_cfg = wait_info.get("stage_configs", {}).get(current_target_stage, {})
-    target = wait_info.get("target")
-
-    if state == "done":
-        update_checkpoint_speed(
-            agent_speed_state, direct_steering_info,
-            agent_id, agent, None, None, x, y,
-        )
-        return
-
-    if state == "to_target":
-        update_checkpoint_speed(
-            agent_speed_state, direct_steering_info,
-            agent_id, agent, current_target_stage, stage_cfg, x, y,
-        )
-        if not wait_info.get("target_assigned", False):
-            assign_agent_target(agent, target)
-            wait_info["target_assigned"] = True
-
-        reached_target = check_stage_reached(
-            wait_info, stage_cfg, x, y, current_time, target,
-        )
-        if not reached_target:
-            return
-
-        # Throttled checkpoints can defer the transition; if the gate
-        # rejects us, leave state machine unchanged and try again next tick.
-        if not _accept_throughput(
-            checkpoint_throughput_tracker, current_target_stage, stage_cfg, current_time
-        ):
-            return
-
-        if stage_cfg.get("stage_type") == "exit":
-            simulation.mark_agent_for_removal(agent)
-            wait_info["state"] = "done"
-            return
-
-        wait_time = sample_wait_time(
-            stage_cfg,
-            wait_info.get("base_seed", 0),
-            wait_info.get("step_index", 0),
-        )
-        if wait_time > 0:
-            wait_info["state"] = "waiting"
-            wait_info["wait_until"] = current_time + wait_time
-        else:
-            advance_path_target(wait_info)
-        return
-
-    if state == "waiting":
-        update_checkpoint_speed(
-            agent_speed_state, direct_steering_info,
-            agent_id, agent, current_target_stage, stage_cfg, x, y,
-        )
-        if current_time >= float(wait_info.get("wait_until", current_time)):
-            advance_path_target(wait_info)
-
-
-def _accept_throughput(
-    tracker: dict, wp_key, stage_cfg: dict, current_time: float
-) -> bool:
-    """Throughput gate for a checkpoint transition. Records the exit time on accept."""
-    if not stage_cfg.get("enable_throughput_throttling", False):
-        return True
-    max_throughput = float(stage_cfg.get("max_throughput", 1.0))
-    if not wp_key or max_throughput <= 0:
-        return True
-    min_interval = 1.0 / max_throughput
-    last = tracker.get(wp_key, {"last_exit_time": -9999}).get("last_exit_time", -9999)
-    if current_time - last < min_interval:
-        return False
-    tracker[wp_key] = {"last_exit_time": current_time}
-    return True
-
-
 def _flush_trajectory_rows(writer) -> None:
     """Write the rows the HDF5 writer still buffers, so a mid-run read is complete.
 
@@ -2226,11 +1695,9 @@ class ScenarioRunner:
     trajectory file survives ``close()`` so the returned
     ``ScenarioResult`` keeps working.
 
-    ``engine="native"`` runs the scenario on native JuPedSim targets and
-    routes, see :mod:`jupedsim_scenarios.engine`.
+    The scenario runs on native JuPedSim targets and routes, see
+    :mod:`jupedsim_scenarios.engine`.
     """
-
-    _engine: Engine | None = None
 
     def __init__(
         self,
@@ -2240,77 +1707,31 @@ class ScenarioRunner:
         dt: float | None = None,
         every_nth_frame: int = 10,
         output_path: str | pathlib.Path | None = None,
-        engine: Literal["old", "native"] = "old",
     ):
-        if _ensure_choice("engine", engine, {"old", "native"}) == "native":
-            self._start_native(
-                scenario.raw,
-                seed=seed,
-                dt=dt,
-                every_nth_frame=every_nth_frame,
-                output_path=output_path,
-            )
-            return
-        engine_dict, walkable_wkt = to_engine_input(scenario.raw)
-        self._names_from: dict | None = scenario.raw
-        self._start(
-            engine_dict,
-            walkable_wkt,
-            seed=seed,
-            dt=dt,
-            every_nth_frame=every_nth_frame,
-            output_path=output_path,
-        )
-
-    @classmethod
-    def _from_engine_input(cls, engine: dict, walkable_wkt: str, **kwargs) -> ScenarioRunner:
-        """Run an engine dictionary directly; for tests of engine paths v3 cannot reach."""
-        runner = cls.__new__(cls)
-        runner._names_from = None
-        runner._start(engine, walkable_wkt, **kwargs)
-        return runner
-
-    def _start(
-        self,
-        engine: dict,
-        walkable_wkt: str,
-        *,
-        seed: int | None = None,
-        dt: float | None = None,
-        every_nth_frame: int = 10,
-        output_path: str | pathlib.Path | None = None,
-    ) -> None:
         _ensure_positive_int("every_nth_frame", every_nth_frame)
-        settings = engine["config"]["simulation_settings"]
-        sim_params = dict(settings["simulationParams"])
-        # The engine names the model by its earlier library name.
-        model_type = sim_params["model_type"]
-        if dt is None:
-            dt = sim_params.get("dt")
         if dt is not None:
             _ensure_positive_number("dt", dt)
-        self._max_time = sim_params.get("max_simulation_time", 300)
-        self._walkable_polygon = wkt.loads(walkable_wkt)
-        self._seed = _ensure_seed(seed) if seed is not None else settings.get("baseSeed", 42)
+        if seed is not None:
+            seed = _ensure_seed(seed)
+        from .engine import Engine
+
+        data = scenario.raw
+        self._max_time = data["simulation"]["max_time"]
         self._every_nth_frame = every_nth_frame
         self._closed = False
-
-        model = _build_model(model_type, sim_params)
-
         self._choose_output_file(output_path)
-
-        # Everything below this point can fail; on failure we tear down
-        # the writer, the config tempfile, and the runner-owned
-        # trajectory tempfile so __init__ never leaks resources.
         try:
-            with _errors_name_v3_ids(self._names_from):
-                agent_radii, spawning_info = self._initialize(
-                    engine, model, model_type, sim_params, dt, every_nth_frame
-                )
+            self._writer = jps.Hdf5TrajectoryWriter(
+                output_file=pathlib.Path(self._output_file),
+                every_nth_frame=every_nth_frame,
+            )
+            self._engine: Engine = Engine(data, seed=seed, dt=dt, writer=self._writer)
         except Exception:
             self._close_partial_init()
             raise
-        self._after_initialize(agent_radii, spawning_info)
+        self._simulation = self._engine.simulation
+        self._seed = self._engine.seed
+        self._walkable_polygon = self._engine.walkable_polygon
 
     def _choose_output_file(self, output_path: str | pathlib.Path | None) -> None:
         if output_path is None:
@@ -2322,111 +1743,6 @@ class ScenarioRunner:
             self._output_file = str(pathlib.Path(output_path).resolve())
             pathlib.Path(self._output_file).parent.mkdir(parents=True, exist_ok=True)
             self._owns_output = False
-
-    def _start_native(
-        self,
-        data: dict,
-        *,
-        seed: int | None,
-        dt: float | None,
-        every_nth_frame: int,
-        output_path: str | pathlib.Path | None,
-    ) -> None:
-        from .engine import Engine
-
-        _ensure_positive_int("every_nth_frame", every_nth_frame)
-        if dt is not None:
-            _ensure_positive_number("dt", dt)
-        if seed is not None:
-            seed = _ensure_seed(seed)
-        self._names_from = None
-        self._max_time = data["simulation"]["max_time"]
-        self._every_nth_frame = every_nth_frame
-        self._closed = False
-        self._choose_output_file(output_path)
-        try:
-            self._writer = jps.Hdf5TrajectoryWriter(
-                output_file=pathlib.Path(self._output_file),
-                every_nth_frame=every_nth_frame,
-            )
-            self._engine = Engine(data, seed=seed, dt=dt, writer=self._writer)
-        except Exception:
-            self._close_partial_init()
-            raise
-        self._simulation = self._engine.simulation
-        self._seed = self._engine.seed
-        self._walkable_polygon = self._engine.walkable_polygon
-
-    def _initialize(self, engine, model, model_type, sim_params, dt, every_nth_frame):
-        """Create writer, simulation and agents; return agent radii and spawning info."""
-        self._writer = jps.Hdf5TrajectoryWriter(
-            output_file=pathlib.Path(self._output_file),
-            every_nth_frame=every_nth_frame,
-        )
-        sim_kwargs: dict[str, Any] = dict(
-            model=model,
-            geometry=build_geometry(self._walkable_polygon),
-            trajectory_writer=self._writer,
-        )
-        if dt is not None:
-            sim_kwargs["dt"] = dt
-        self._simulation = jps.Simulation(**sim_kwargs)
-
-        config_tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False)
-        self._config_tmp_path: str = config_tmp.name
-        json.dump(engine, config_tmp, indent=2)
-        config_tmp.close()
-
-        walkable_area = SimpleNamespace(polygon=self._walkable_polygon)
-        global_parameters = SimpleNamespace(**sim_params)
-        _, _, agent_radii, spawning_info = initialize_simulation_from_json(
-            self._config_tmp_path,
-            self._simulation,
-            walkable_area,
-            seed=self._seed,
-            model_type=model_type,
-            global_parameters=global_parameters,
-        )
-        return agent_radii, spawning_info
-
-    def _after_initialize(self, agent_radii, spawning_info) -> None:
-        self._agent_radii = agent_radii
-        self._spawning_info = spawning_info
-        self._initial_agent_count = int(self._simulation.agent_count())
-        spawning_info["agent_ordinal"] = self._initial_agent_count
-
-        # Per-tick mutable state, hoisted from the previous monolithic
-        # run_scenario into instance attributes so step() can mutate
-        # them across calls.
-        self._has_flow_spawning: bool = spawning_info.get("has_flow_spawning", False)
-        self._num_agents_per_source: list[int] = spawning_info.get(
-            "num_agents_per_source", []
-        )
-        self._agent_counter_per_source: list[int] = spawning_info.get(
-            "agent_counter_per_source", []
-        )
-        self._flow_distributions: list[dict] = spawning_info.get("flow_distributions", [])
-        self._has_premovement: bool = spawning_info.get("has_premovement", False)
-        self._premovement_times: dict = spawning_info.get("premovement_times", {})
-        self._direct_steering_info: dict = spawning_info.get("direct_steering_info", {})
-        self._agent_wait_info: dict = spawning_info.get("agent_wait_info", {})
-        self._checkpoint_throughput_tracker: dict[Any, dict[str, float]] = {}
-        self._agent_speed_state: dict[int, dict[str, Any]] = {}
-        self._flow_variant_rng = random.Random(self._seed)
-        # Per-source RNGs for flow-spawn agent parameter sampling. Seed
-        # from a stable distribution identity (dist_key/dist_index) and
-        # use np.random.RandomState to match services/simulation_service.py
-        # — given the same seed, both runners must produce the same
-        # sampled sequence.
-        self._flow_param_rngs = {
-            i: np.random.RandomState(self._seed + _stable_flow_rng_offset(d, i))
-            for i, d in enumerate(self._flow_distributions)
-        }
-        # Cache one (radius, v0) per source while a spawn is pending so
-        # that an agent that fails all candidate positions reuses the
-        # same draw on the next attempt instead of being redrawn (which
-        # biases the realized distribution).
-        self._pending_flow_samples: dict[int, tuple[float, float]] = {}
 
     # -- introspection ------------------------------------------------
 
@@ -2453,72 +1769,22 @@ class ScenarioRunner:
         return self._simulation
 
     def _should_continue(self) -> bool:
-        if self._engine is not None:
-            return not self._engine.finished
-        if self.agent_count > 0:
-            return True
-        if not self._has_flow_spawning:
-            return False
-        return sum(self._agent_counter_per_source) < sum(self._num_agents_per_source)
+        return not self._engine.finished
 
     def _check_open(self) -> None:
         """Reject step/run_until/result after close()."""
         if self._closed:
             raise RuntimeError(
                 "ScenarioRunner is closed: the trajectory writer has been "
-                "released and the config tempfile removed. Create a new "
-                "ScenarioRunner to run again."
+                "released. Create a new ScenarioRunner to run again."
             )
 
     # -- stepping -----------------------------------------------------
 
     def step(self) -> None:
-        """Advance one iteration tick (all per-tick helpers + simulation.iterate)."""
+        """Advance one iteration tick."""
         self._check_open()
-        if self._engine is not None:
-            self._engine.step()
-            return
-        with _errors_name_v3_ids(self._names_from):
-            self._step()
-
-    def _step(self) -> None:
-        current_time = self._simulation.elapsed_time()
-        if self._has_flow_spawning:
-            _spawn_flow_agents(
-                simulation=self._simulation,
-                current_time=current_time,
-                seed=self._seed,
-                spawning_info=self._spawning_info,
-                direct_steering_info=self._direct_steering_info,
-                agent_wait_info=self._agent_wait_info,
-                agent_radii=self._agent_radii,
-                flow_variant_rng=self._flow_variant_rng,
-                flow_param_rngs=self._flow_param_rngs,
-                pending_flow_samples=self._pending_flow_samples,
-            )
-        if self._has_premovement:
-            _apply_premovement(
-                simulation=self._simulation,
-                current_time=current_time,
-                premovement_times=self._premovement_times,
-                agent_speed_state=self._agent_speed_state,
-            )
-        if self._direct_steering_info:
-            _advance_direct_steering(
-                simulation=self._simulation,
-                agent_speed_state=self._agent_speed_state,
-                direct_steering_info=self._direct_steering_info,
-            )
-        if self._direct_steering_info and self._agent_wait_info:
-            _advance_path_following(
-                simulation=self._simulation,
-                current_time=current_time,
-                agent_wait_info=self._agent_wait_info,
-                agent_speed_state=self._agent_speed_state,
-                direct_steering_info=self._direct_steering_info,
-                checkpoint_throughput_tracker=self._checkpoint_throughput_tracker,
-            )
-        self._simulation.iterate()
+        self._engine.step()
 
     def run_until(self, target_time: float | None = None) -> None:
         """Run forward until ``elapsed_time >= target_time``.
@@ -2555,13 +1821,13 @@ class ScenarioRunner:
         _flush_trajectory_rows(self._writer)
         evacuation_time = float(self._simulation.elapsed_time())
         remaining = int(self._simulation.agent_count())
-        total_agents, evacuated, not_created = self._agent_counts(remaining)
+        total_agents, evacuated, not_created = self._agent_counts()
         max_time = self._max_time
 
         all_evacuated = remaining == 0 and not_created == 0
         timed_out = evacuation_time >= max_time and not all_evacuated
         # Agents on closed routes go round until max_time; that is the end of the run.
-        settled = timed_out and self._engine is not None and self._engine.settled
+        settled = timed_out and self._engine.settled
         if all_evacuated:
             status = "completed"
             message = "All agents evacuated before reaching the maximum simulation time."
@@ -2600,8 +1866,6 @@ class ScenarioRunner:
             "seed": self._seed,
             "walkable_polygon": self._walkable_polygon,
         }
-        if self._engine is None:
-            return ScenarioResult(metrics=metrics, trajectory_file=self._output_file)
         return ScenarioResult(
             metrics=metrics,
             trajectory_file=self._output_file,
@@ -2609,17 +1873,10 @@ class ScenarioRunner:
             region_names=self._engine.region_names,
         )
 
-    def _agent_counts(self, remaining: int) -> tuple[int, int, int]:
+    def _agent_counts(self) -> tuple[int, int, int]:
         """Agents created so far, agents evacuated and declared arrivals not created."""
-        if self._engine is not None:
-            counts = self._engine.counts()
-            return counts["created"], counts["evacuated"], counts["arrivals_not_created"]
-        total_agents = self._initial_agent_count
-        if not self._has_flow_spawning:
-            return total_agents, total_agents - remaining, 0
-        created = total_agents + sum(self._agent_counter_per_source)
-        not_created = sum(self._num_agents_per_source) - sum(self._agent_counter_per_source)
-        return created, created - remaining, not_created
+        counts = self._engine.counts()
+        return counts["created"], counts["evacuated"], counts["arrivals_not_created"]
 
     def _close_partial_init(self) -> None:
         """Best-effort cleanup for __init__ failure paths.
@@ -2634,12 +1891,6 @@ class ScenarioRunner:
                 writer.close()
             except Exception:
                 pass
-        config_path = getattr(self, "_config_tmp_path", None)
-        if config_path is not None:
-            try:
-                os.unlink(config_path)
-            except OSError:
-                pass
         if self._owns_output:
             try:
                 os.unlink(self._output_file)
@@ -2648,7 +1899,7 @@ class ScenarioRunner:
         self._closed = True
 
     def close(self) -> None:
-        """Close the trajectory writer and clean up the config tempfile.
+        """Close the trajectory writer.
 
         Idempotent. Does NOT remove the trajectory file — call
         ``ScenarioResult.cleanup()`` for that, or just keep the file.
@@ -2659,12 +1910,6 @@ class ScenarioRunner:
             self._writer.close()
         except Exception:
             pass
-        if self._engine is None:
-            # The native engine writes no config tempfile.
-            try:
-                os.unlink(self._config_tmp_path)
-            except Exception:
-                pass
         self._closed = True
 
     def __enter__(self):
@@ -2693,7 +1938,6 @@ def run_scenario(
     dt: float | None = None,
     every_nth_frame: int = 10,
     output_path: str | pathlib.Path | None = None,
-    engine: Literal["old", "native"] = "old",
 ) -> ScenarioResult:
     """Run a scenario to completion. Thin wrapper around ``ScenarioRunner``."""
     with ScenarioRunner(
@@ -2702,7 +1946,6 @@ def run_scenario(
         dt=dt,
         every_nth_frame=every_nth_frame,
         output_path=output_path,
-        engine=engine,
     ) as runner:
         runner.run_until()
         return runner.result()

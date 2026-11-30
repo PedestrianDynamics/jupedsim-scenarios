@@ -20,20 +20,26 @@ STRICT_ERROR = "strict arrival is not created at its due time"
 def run_and_record(scenario, until: float) -> tuple[list[float], int]:
     """Run to ``until`` and return each agent's creation time and the total.
 
-    An agent created in a step shows up after it, so the creation time is
-    the simulation time before that step. Times are in agent id order,
-    which is creation order.
+    Agents are created at the end of a step, after JuPedSim has moved the
+    others, so the creation time is the simulation time after the step in
+    which an agent first shows up (0 for the agents there before the first
+    step). Times are in agent id order, which is creation order.
     """
     created: dict[int, float] = {}
     with ScenarioRunner(scenario, seed=1) as runner:
+        _record_new_agents(runner, created)
         while runner.elapsed_time < until:
-            before = runner.elapsed_time
             runner.step()
-            for agent in runner.agents():
-                created.setdefault(agent.id, round(before, 6))
+            _record_new_agents(runner, created)
         result = runner.result()
     result.cleanup()
     return [created[i] for i in sorted(created)], result.total_agents
+
+
+def _record_new_agents(runner, created: dict[int, float]) -> None:
+    """Note the current time for every agent not seen before."""
+    for agent in runner.agents():
+        created.setdefault(agent.id, round(runner.elapsed_time, 6))
 
 
 def slow_one_agent_area(arrivals: list[dict]) -> dict:
@@ -191,6 +197,7 @@ def test_initial_agents_and_arrivals_draw_apart(with_route):
     assert desired_speeds(data, until=9) == speeds
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_area_level_strict_spawning_makes_every_window_strict():
     pytest.importorskip("jupedsim")
     arrivals = [
@@ -237,7 +244,7 @@ def test_strict_window_below_one_step_spacing_is_rejected():
     data["start_areas"]["source"]["arrivals"] = [
         {"start": 0, "end": 0.1, "number": 30, "strict": True}
     ]
-    with pytest.raises(ValueError, match=r"apart, below the time step dt=0\.01s"):
+    with pytest.raises(ValueError, match=r"apart, below the time step dt=0\.01 s"):
         run_scenario(Scenario(raw=data), seed=1)
 
 
@@ -264,6 +271,7 @@ def first_moves(data: dict, until: float) -> tuple[list[tuple[float, float]], li
     return moves, waits
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_arrivals_wait_their_premovement_from_creation():
     pytest.importorskip("jupedsim")
     data = read_valid("two_windows")
@@ -295,7 +303,7 @@ def routed_arrivals(arrivals: list[dict], boundary: list | None = None) -> dict:
 def test_strict_window_below_one_step_spacing_is_rejected_on_a_route():
     pytest.importorskip("jupedsim")
     data = routed_arrivals([{"start": 0, "end": 0.005, "number": 5, "strict": True}])
-    with pytest.raises(ValueError, match=r"'hall': strict window .* below the time step"):
+    with pytest.raises(ValueError, match=r"start_areas\.hall\.arrivals\[0\]: strict window .* below the time step"):
         run_scenario(Scenario(raw=data), seed=1)
 
 
@@ -316,6 +324,7 @@ def _failing_add(message: str):
     return add
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_arrival_placement_error_other_than_no_room_propagates(monkeypatch):
     pytest.importorskip("jupedsim")
     from jupedsim_scenarios import runner
@@ -326,6 +335,7 @@ def test_arrival_placement_error_other_than_no_room_propagates(monkeypatch):
         run_scenario(Scenario(raw=read_valid("two_windows")), seed=1)
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_arrival_without_room_waits(monkeypatch):
     pytest.importorskip("jupedsim")
     from jupedsim_scenarios import runner

@@ -27,7 +27,7 @@ def _rect(x0, y0, x1, y1):
 
 def _run(data, **kwargs):
     kwargs.setdefault("every_nth_frame", 1)
-    result = run_scenario(Scenario(data), engine="native", **kwargs)
+    result = run_scenario(Scenario(data), **kwargs)
     return result, result.trajectory_dataframe()
 
 
@@ -91,7 +91,7 @@ def test_an_agent_on_a_route_to_an_exit_left_at_max_time_is_a_timeout():
     data["routes"]["out"] = {"targets": ["a", "far"]}
     data["start_areas"]["hall"]["routes"].append({"route": "out", "weight": 1.0})
 
-    result = run_scenario(Scenario(data), engine="native")
+    result = run_scenario(Scenario(data))
 
     assert result.metrics["status"] == "timeout" and not result.success
 
@@ -100,7 +100,7 @@ def test_arrivals_not_created_on_a_closed_route_are_a_timeout():
     data = _shuttle(max_time=5)
     data["start_areas"]["hall"]["arrivals"] = [{"start": 0, "end": 100, "number": 40}]
 
-    result = run_scenario(Scenario(data), engine="native")
+    result = run_scenario(Scenario(data))
 
     assert result.metrics["arrivals_not_created"] > 0
     assert result.metrics["status"] == "timeout" and not result.success
@@ -110,7 +110,7 @@ def test_a_scenario_without_exits_runs_on_closed_routes():
     data = _shuttle(max_time=20)
     assert "exits" not in data
 
-    result = run_scenario(Scenario(data), engine="native")
+    result = run_scenario(Scenario(data))
 
     assert result.metrics["status"] == "completed" and result.success
     assert result.metrics["agents_remaining"] == 4
@@ -154,7 +154,7 @@ def test_a_target_with_two_separate_areas_on_one_floor_takes_agents_at_both():
 @pytest.mark.parametrize("path", VALID, ids=lambda p: p.stem)
 def test_every_valid_file_runs_on_the_native_engine(path):
     data = read_valid(path.stem)
-    with ScenarioRunner(Scenario(data), engine="native") as runner:
+    with ScenarioRunner(Scenario(data)) as runner:
         runner.run_until(10.0)
         assert runner.result().evacuation_time == pytest.approx(10.0)
 
@@ -231,7 +231,7 @@ def test_summary_counts_a_density_on_a_connector():
 def test_plot_of_several_floors_splits_trajectories_by_region():
     pytest.importorskip("matplotlib").use("Agg")
     scenario = Scenario(read_valid("staircase"))
-    with ScenarioRunner(scenario, engine="native", every_nth_frame=10) as runner:
+    with ScenarioRunner(scenario, every_nth_frame=10) as runner:
         runner.run_until(60.0)
         result = runner.result()
     plain = [len(ax.lines) for ax in scenario.plot()]

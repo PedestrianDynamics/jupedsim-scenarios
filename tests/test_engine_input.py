@@ -222,7 +222,7 @@ def test_agent_defaults_reach_the_agents_of_a_start_area_without_profiles():
 
     with ScenarioRunner(Scenario(raw=defaults_only_corridor()), seed=1) as runner:
         speeds = {get_agent_desired_speed(agent) for agent in runner.agents()}
-        radii = set(runner._agent_radii.values())
+        radii = {agent.state.radius for agent in runner.agents()}
     assert speeds == {0.9}
     assert radii == {0.25}
 
@@ -392,7 +392,7 @@ def test_too_many_agents_name_the_start_area():
     pytest.importorskip("jupedsim")
     data = read_valid("waiting_corridor")
     data["start_areas"]["hall"]["initial"] = {"number": 500}
-    with pytest.raises(Exception, match="Start area 'hall': requested 500 agents"):
+    with pytest.raises(Exception, match=r"start_areas\.hall: only \d+ of 500 agents could be placed"):
         run_scenario(Scenario(raw=data), seed=1)
 
 

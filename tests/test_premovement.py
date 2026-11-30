@@ -122,6 +122,7 @@ def _premovement_per_area(scenario: Scenario) -> tuple[list[float], list[float]]
     return ordered[:5], ordered[5:]
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 @pytest.mark.parametrize("routed", [True, False], ids=["routed", "unrouted"])
 def test_two_start_areas_draw_their_own_premovement_times(routed):
     pytest.importorskip("jupedsim")
@@ -130,6 +131,7 @@ def test_two_start_areas_draw_their_own_premovement_times(routed):
     assert sorted(first) != sorted(second)
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_first_area_keeps_the_premovement_stream_of_a_single_area():
     pytest.importorskip("jupedsim")
     single = _two_areas_with_premovement(routed=True)

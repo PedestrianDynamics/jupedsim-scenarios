@@ -1,0 +1,135 @@
+{
+  "format_version": 3,
+  "geometry": {
+    "regions": [
+      {
+        "id": "floor",
+        "height": 0.0,
+        "boundary": [
+          [
+            0,
+            0
+          ],
+          [
+            50,
+            0
+          ],
+          [
+            50,
+            40
+          ],
+          [
+            0,
+            40
+          ]
+        ],
+        "holes": [
+          [
+            [
+              4,
+              0.8
+            ],
+            [
+              5,
+              0.8
+            ],
+            [
+              5,
+              39.2
+            ],
+            [
+              4,
+              39.2
+            ]
+          ]
+        ]
+      }
+    ]
+  },
+  "simulation": {
+    "seed": 42,
+    "dt": 0.01,
+    "max_time": 120
+  },
+  "model": {
+    "type": "CollisionFreeSpeedModel"
+  },
+  "start_areas": {
+    "crowd": {
+      "region": "floor",
+      "boundary": [
+        [
+          18,
+          23
+        ],
+        [
+          22,
+          23
+        ],
+        [
+          22,
+          27
+        ],
+        [
+          18,
+          27
+        ]
+      ],
+      "initial": {
+        "number": 8
+      }
+    }
+  },
+  "exits": {
+    "behind": {
+      "areas": [
+        {
+          "region": "floor",
+          "boundary": [
+            [
+              0,
+              19
+            ],
+            [
+              1,
+              19
+            ],
+            [
+              1,
+              21
+            ],
+            [
+              0,
+              21
+            ]
+          ]
+        }
+      ]
+    },
+    "open": {
+      "areas": [
+        {
+          "region": "floor",
+          "boundary": [
+            [
+              49,
+              19
+            ],
+            [
+              50,
+              19
+            ],
+            [
+              50,
+              21
+            ],
+            [
+              49,
+              21
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}

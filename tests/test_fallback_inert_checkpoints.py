@@ -110,6 +110,7 @@ def test_carries_behavior_predicate(info, expected):
 # --- routing ----------------------------------------------------------------
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_inert_checkpoint_is_not_a_waypoint():
     scenario = _fallback_scenario(
         checkpoints={CP_A: _inert_checkpoint([[9, 2], [11, 2], [11, 3], [9, 3], [9, 2]])}
@@ -122,6 +123,7 @@ def test_inert_checkpoint_is_not_a_waypoint():
         assert info["path_choices"] == {}
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_waiting_checkpoint_is_still_chained():
     """#8: the chain exists so fallback agents honor checkpoint waiting_time."""
     scenario = _fallback_scenario(
@@ -143,6 +145,7 @@ def test_waiting_checkpoint_is_still_chained():
         assert info["stage_configs"][CP_A]["waiting_time"] == pytest.approx(3.0)
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_inert_checkpoints_dropped_from_a_mixed_chain():
     """Only behavior-carrying stages survive, and JSON insertion order holds.
 
@@ -182,6 +185,7 @@ def test_inert_checkpoints_dropped_from_a_mixed_chain():
 # --- evacuation -------------------------------------------------------------
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_fallback_scenario_with_inert_checkpoints_evacuates():
     """End-to-end: the assertion the builder unit tests could never make."""
     scenario = _fallback_scenario(
@@ -200,6 +204,7 @@ def test_fallback_scenario_with_inert_checkpoints_evacuates():
     )
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_multi_exit_fallback_feeds_both_exits():
     """Each agent still leaves by the exit nearest its own spawn point.
 

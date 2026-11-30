@@ -357,7 +357,7 @@ def test_run_sweep_parallel_progress_is_live(corridor_scenario, tmp_path):
     every trial is in.
 
     The plan is two fast trials (dt=0.01) followed by two slow ones
-    (dt=0.002, about five times the iterations). The first callback
+    (dt=0.0002, about fifty times the iterations). The first callback
     fires when the fast pair completes, while the slow pair is still
     running; the sweep returns at least one slow trial later. A callback
     that only fires after the whole sweep would land within milliseconds
@@ -373,7 +373,7 @@ def test_run_sweep_parallel_progress_is_live(corridor_scenario, tmp_path):
 
     sweep = run_sweep(
         corridor_scenario,
-        axes={"dt": [0.01, 0.002]},
+        axes={"dt": [0.01, 0.0002]},
         apply={"dt": _set_dt},
         seeds=[1, 2],
         output_dir=tmp_path,
@@ -383,8 +383,96 @@ def test_run_sweep_parallel_progress_is_live(corridor_scenario, tmp_path):
     finished = time.perf_counter()
     try:
         assert [done for done, _ in ticks] == [1, 2, 3, 4]
-        assert [t.result.metrics["dt"] for t in sweep.trials] == [0.01, 0.01, 0.002, 0.002]
+        assert [t.result.metrics["dt"] for t in sweep.trials] == [0.01, 0.01, 0.0002, 0.0002]
         assert all(t.result.success for t in sweep.trials)
         assert finished - ticks[0][1] > 0.5
+    finally:
+        sweep.cleanup()
+
+
+# --- the trajectory table of a run --------------------------------------------
+
+FORMAT_VALID = pathlib.Path(__file__).parent / "format" / "valid"
+
+
+def _short_staircase():
+    """The staircase document (several regions), stopped after 40 s, when
+    the first agents are on the stairs."""
+    from jupedsim_scenarios import Scenario
+
+    data = json.loads((FORMAT_VALID / "staircase.json").read_text())
+    data["simulation"]["max_time"] = 40.0
+    office = data["start_areas"]["office"]
+    office["arrivals"] = office["arrivals"][:1]
+    return Scenario(raw=data)
+
+
+def _corridor():
+    from jupedsim_scenarios import load_scenario
+
+    return load_scenario(FIXTURES / "corridor_simple.json")
+
+
+@pytest.mark.parametrize("make", [_corridor, _short_staircase], ids=["one-region", "staircase"])
+def test_a_loaded_sweep_gives_the_same_trajectory_table(make, tmp_path):
+    pytest.importorskip("jupedsim")
+    import pandas as pd
+
+    sweep = run_sweep(make(), seeds=[3], output_dir=tmp_path)
+    try:
+        fresh = sweep.trials[0].result.trajectory_dataframe()
+        sweep.save(tmp_path / "sweep.json")
+        loaded = SweepResult.load(tmp_path / "sweep.json").trials[0].result
+        reloaded = loaded.trajectory_dataframe()
+        pd.testing.assert_frame_equal(reloaded, fresh)
+        assert reloaded["region"].notna().all()
+        if make is _short_staircase:
+            assert reloaded["region"].nunique() > 1
+        assert reloaded["id"].min() == 1
+    finally:
+        sweep.cleanup()
+
+
+_TABLE_HASH = """
+import hashlib, sys
+from jupedsim_scenarios import load_scenario, run_scenario
+
+result = run_scenario(load_scenario(sys.argv[1]), seed=int(sys.argv[2]))
+print(hashlib.sha256(result.trajectory_dataframe().to_csv(index=False).encode()).hexdigest())
+result.cleanup()
+"""
+
+
+def _table_hash(result: ScenarioResult) -> str:
+    import hashlib
+
+    return hashlib.sha256(result.trajectory_dataframe().to_csv(index=False).encode()).hexdigest()
+
+
+def test_same_seed_gives_the_same_table_in_any_process_and_under_a_sweep(tmp_path):
+    """A fresh process, a process that ran other scenarios first and two sweep
+    workers give the same trajectory table for the same scenario and seed."""
+    pytest.importorskip("jupedsim")
+    import subprocess
+    import sys
+
+    from jupedsim_scenarios import load_scenario, run_scenario
+
+    path = FIXTURES / "four_start_areas" / "scenario.json"
+    fresh = subprocess.run(
+        [sys.executable, "-c", _TABLE_HASH, str(path), "5"],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()[-1]
+
+    run_scenario(_corridor(), seed=1).cleanup()
+    reused = run_scenario(load_scenario(path), seed=5)
+    try:
+        assert _table_hash(reused) == fresh
+    finally:
+        reused.cleanup()
+
+    sweep = run_sweep(load_scenario(path), seeds=[5, 5], output_dir=tmp_path, workers=2)
+    try:
+        assert [_table_hash(t.result) for t in sweep.trials] == [fresh, fresh]
     finally:
         sweep.cleanup()

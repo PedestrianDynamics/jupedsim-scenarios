@@ -61,3 +61,22 @@ def test_visualise_raises_without_sqlite(corridor_scenario):
     result.cleanup()  # deletes the sqlite file
     with pytest.raises(FileNotFoundError):
         result.visualise()
+
+
+def test_visualise_shows_run_local_agent_ids(corridor_scenario):
+    """JuPedSim numbers agents across runs of a process; the playback shows
+    the ids of the trajectory table, 1..N for this run."""
+    pytest.importorskip("plotly.graph_objects")
+    import re
+
+    run_scenario(corridor_scenario, seed=1).cleanup()
+    result = run_scenario(corridor_scenario, seed=42)
+    try:
+        assert min(result.agent_ids) > result.total_agents  # JuPedSim's ids are not 1..N here
+        fig = result.visualise(every_nth_frame=5)
+        texts = [t for frame in fig.frames for trace in frame.data for t in (trace.text or ())]
+        shown = {int(m) for t in texts for m in re.findall(r"ID: (\d+)", str(t))}
+        assert shown
+        assert shown <= set(range(1, result.total_agents + 1))
+    finally:
+        result.cleanup()

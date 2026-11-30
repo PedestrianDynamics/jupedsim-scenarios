@@ -92,7 +92,7 @@ def test_agents_stay_inside_the_waiting_waypoint_for_its_time():
     data = read_valid("waiting_corridor")
     desk = Polygon(data["waypoints"]["desk"]["areas"][0]["boundary"])
 
-    result = run_scenario(Scenario(data), engine="native", every_nth_frame=1)
+    result = run_scenario(Scenario(data), every_nth_frame=1)
     table = result.trajectory_dataframe()
 
     assert result.success and result.agents_evacuated == 10
@@ -249,7 +249,7 @@ def test_agents_still_held_at_max_time_count_as_remaining():
     data["simulation"]["max_time"] = 9.0
 
     engine, _ = _drive(copy.deepcopy(data))
-    result = run_scenario(Scenario(data), engine="native")
+    result = run_scenario(Scenario(data))
 
     # Held agents are steered to a location, which has no name.
     assert any(_name(a.current_target) is None for a in engine.simulation.agents())

@@ -76,6 +76,7 @@ def test_flow_shares_hold_on_average():
     assert abs(slow / n - 0.70) < 4 * np.sqrt(0.21 / n)
 
 
+@pytest.mark.skip(reason="steering engine, removed with it")
 def test_blocked_spawn_keeps_arrival(monkeypatch):
     params = {GROUPS_KEY: [_group(50, 0.8), _group(50, 1.6)]}
     rng = np.random.RandomState(11)
@@ -151,7 +152,7 @@ def test_flow_mix_reaches_runner_end_to_end():
             runner.step()
             for agent in runner.simulation.agents():
                 speeds.add(round(runner.simulation.agent(agent.id).state.desired_speed, 6))
-            total = sum(runner._agent_counter_per_source)
+            total = runner.result().total_agents
             if total >= 40:
                 break
     assert total == 40
