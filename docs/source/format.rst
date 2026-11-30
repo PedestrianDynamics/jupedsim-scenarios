@@ -405,13 +405,21 @@ one namespace, see :ref:`format-ids`.
 A waypoint has a ``waiting_time`` or a ``max_throughput``, not both. A
 waypoint is used only if a route names it.
 
-**Waiting.** The wait starts when the agent enters the waypoint. The
-agent then walks to a point inside the area it entered, chosen away from
-the points of the agents already waiting there, and stands there until
-its time is up; in an area too narrow for it, it stands where it
-entered. A constant wait is ``mean`` for every agent. A gaussian wait is
-drawn for each agent and each visit, so an agent that passes a waypoint
-twice draws twice; draws below 0.1 s are used as 0.1 s.
+**Waiting.** An agent that reaches the waypoint walks to a point inside
+the area it reached, chosen away from the points of the agents already
+waiting there. Its wait starts once its centre lies inside that area as
+drawn (or another area of the waypoint in its region), and it stands at
+its point until its time is up. In a thin area that JuPedSim gets swept
+(see ``exits``), or one too narrow for the agent's body, it stands where
+it arrived and its wait starts on arrival. A constant wait is ``mean``
+for every agent. A gaussian wait is drawn for each agent and each visit,
+so an agent that passes a waypoint twice draws twice, and again waits
+from the moment it is inside; draws below 0.1 s are used as 0.1 s.
+
+An agent that does not get inside does not start its wait and does not
+go on; there is no time limit for this. A waypoint area too small for
+the agents heading to it keeps them until ``max_time``, and the run ends
+as ``timeout`` with those agents counted as remaining.
 
 **Throughput limit.** Agents queue as at an exit with a limit (see
 ``exits``); an agent let through goes on to the next target of its route.

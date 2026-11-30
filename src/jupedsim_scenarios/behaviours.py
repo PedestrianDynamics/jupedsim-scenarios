@@ -5,8 +5,8 @@ timers and the gate queues: the engine tells it when an agent arrives at a
 target that holds agents, steers the agent where it says, and asks it every
 step which agents may go on.
 
-A wait starts when the agent reaches the waypoint and lasts a time sampled
-per agent and visit. A gate admits agents first in, first out, on
+A wait lasts a time sampled per agent and visit when the agent reaches the
+waypoint; it starts once the engine reports the agent inside the area. A gate admits agents first in, first out, on
 average one every ``1 / max_throughput`` seconds.
 """
 
@@ -91,6 +91,8 @@ class Holds:
             if "max_throughput" in spec
         }
         self._visits: Counter[int] = Counter()
+        # Waits drawn for agents that are not inside the area yet.
+        self._durations: dict[int, float] = {}
         self._release_at: dict[int, float] = {}
         self._points: dict[int, tuple[str, tuple[float, float]]] = {}
 
@@ -105,18 +107,30 @@ class Holds:
         self._gates[name].queue.append(agent_id)
 
     def wait(
-        self, agent_id: int, local_id: int, name: str, room: BaseGeometry, arrived: float
+        self, agent_id: int, local_id: int, name: str, room: BaseGeometry
     ) -> tuple[float, float] | None:
-        """Start the agent's wait at ``name``; returns where it waits, if it fits."""
+        """Draw the agent's wait at ``name``; returns where it waits, if it fits.
+
+        The wait starts at :meth:`begin`.
+        """
         visit = self._visits[local_id]
         self._visits[local_id] += 1
         rng = random.Random(wait_seed(self._seed, local_id, visit))
-        self._release_at[agent_id] = arrived + sample_wait(self._waits[name], rng)
+        self._durations[agent_id] = sample_wait(self._waits[name], rng)
         taken = [point for held_at, point in self._points.values() if held_at == name]
         point = hold_point(room, taken, rng)
         if point is not None:
             self._points[agent_id] = (name, point)
         return point
+
+    def begin(self, agent_id: int, time: float) -> None:
+        """Start the agent's drawn wait at ``time``."""
+        self._release_at[agent_id] = time + self._durations.pop(agent_id)
+
+    @property
+    def entering(self) -> list[int]:
+        """Agents with a drawn wait that has not started."""
+        return list(self._durations)
 
     def released(self, time: float) -> list[int]:
         """Agents whose wait is over or whom their gate lets through now."""

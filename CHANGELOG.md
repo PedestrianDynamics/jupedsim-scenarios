@@ -114,9 +114,11 @@ scenario and seed give other results than before; see "Changed".
   from walls. Agents then arrive up to that depth before the drawn edge:
   one created in that band of a thin exit leaves at once. Plots and
   checks use the area as drawn.
-- A wait starts when the agent enters the waypoint; the agent then
-  stands at a point inside the area until its time is up. Gaussian
-  waits are drawn per agent and visit, with a floor of 0.1 s.
+- An agent that reaches a waiting waypoint walks to a point inside the
+  area, and its wait starts once it stands inside the area as drawn;
+  it stays at that point until its time is up. At a thin area no agent
+  can stand inside, the wait starts on arrival. Gaussian waits are
+  drawn per agent and visit, with a floor of 0.1 s.
 - A throughput limit queues agents first in, first out and lets them
   through on a schedule of one every `1 / max_throughput` seconds,
   shared across the target's areas, so the limit is met on average, also
