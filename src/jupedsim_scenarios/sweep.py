@@ -104,7 +104,7 @@ def _from_pairs(pairs: list[list[Any]] | None) -> dict[int, Any] | None:
     return {int(key): value for key, value in pairs}
 
 
-_ID_MAP_FIELDS = ("agent_ids", "region_names")
+_ID_MAP_FIELDS = ("agent_ids", "region_names", "region_heights")
 
 
 def _require_id_maps(trials: list[dict], path: str | pathlib.Path) -> None:
@@ -242,6 +242,7 @@ class SweepResult:
                     "metrics": dict(t.result.metrics),
                     "agent_ids": _pairs(t.result.agent_ids),
                     "region_names": _pairs(t.result.region_names),
+                    "region_heights": _pairs(t.result.region_heights),
                 }
                 for t in self.trials
             ],
@@ -259,10 +260,10 @@ class SweepResult:
         ``ScenarioResult`` (success, evacuation_time, …) work either
         way because they read from the metrics dict.
 
-        A file without the agent id map and region names of each trial
-        (written by an earlier version) is refused with ``ValueError``:
-        its tables could not be given with run-local ids. Run the sweep
-        again.
+        A file without the agent id map, region names and region heights
+        of each trial (written by an earlier version) is refused with
+        ``ValueError``: its tables could not be given with run-local ids
+        and ``z``. Run the sweep again.
         """
         data = json.loads(pathlib.Path(path).read_text())
         _require_id_maps(data["trials"], path)
@@ -276,6 +277,7 @@ class SweepResult:
                     trajectory_file=t.get("trajectory_path"),
                     agent_ids=_from_pairs(t.get("agent_ids")),
                     region_names=_from_pairs(t.get("region_names")),
+                    region_heights=_from_pairs(t.get("region_heights")),
                 ),
             )
             for t in data["trials"]

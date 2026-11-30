@@ -64,6 +64,7 @@ def test_staircase_agents_cross_every_region_downwards():
 
     assert list(table.columns) == COLUMNS
     assert result.success and result.agents_evacuated == 50
+    assert table["z"].between(0.0, 3.0).all()
     for _, rows in table.sort_values("frame").groupby("id"):
         # In a crowd an agent may step back across a connector edge; the
         # order of first entry is what counts.

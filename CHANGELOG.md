@@ -132,9 +132,11 @@ scenario and seed give other results than before; see "Changed".
   agents of the run were created, in the table, in
   `ScenarioResult.visualise()` and in a sweep saved and loaded again.
   The same scenario and seed give the same table in a fresh process, in
-  a reused one and in `run_sweep` with several workers.
+  a reused one and in `run_sweep` with several workers. `z` is computed
+  from the geometry: a region's height, and on a connector linear
+  between the heights of the regions it joins.
 - `SweepResult.load` refuses a file saved by an earlier version, which
-  lacks the agent id maps; run the sweep again.
+  lacks the agent id maps and region heights; run the sweep again.
 - The placement check of `scale_agents` places the agents as a run
   with the scenario's seed does, so it accepts a count exactly when that
   run places it.

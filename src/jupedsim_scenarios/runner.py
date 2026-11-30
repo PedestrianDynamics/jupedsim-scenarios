@@ -51,7 +51,7 @@ from .format_v3 import (
     region_polygons,
     validate,
 )
-from .geometry import area_of, build_geometry
+from .geometry import area_of, build_geometry, heights_at
 from .model import ENGINE_MODEL_NAMES, model_keys, model_section
 from .population import PROFILE_FIELDS, PopulationMixError
 
@@ -282,7 +282,7 @@ def _group_paths(rows) -> list[tuple[list[float], list[float]]]:
 
 def _region_paths(trajectories, shown: list[str]) -> list[tuple[list[float], list[float]]]:
     """Agent paths of a native-engine run, the points in the ``shown`` regions only."""
-    if not isinstance(trajectories, ScenarioResult) or trajectories.region_names is None:
+    if not isinstance(trajectories, ScenarioResult) or not trajectories._has_id_maps:
         raise ValueError(
             "trajectories on a scenario with several regions need the ScenarioResult "
             "of a run, which records each point's region"
@@ -1348,13 +1348,24 @@ class Scenario:
         wait["mean"] = _plain(waiting_time)
 
 
-def _all_regions(loader, agent_ids: dict[int, int]):
+def _region_rows(loader, region_id: int) -> np.ndarray:
+    """One region's records with the region id attached and ``z`` left at 0."""
+    data = loader.load_region_trajectory(region_id)["frame"]["data"]
+    rows = np.zeros(len(data), dtype=jps.Hdf5TrajectoryWriter.trajectory_dtype())
+    for name in ("frame", "id", "x", "y"):
+        rows[name] = data[name]
+    rows["region_id"] = region_id
+    return rows
+
+
+def _all_regions(loader, agent_ids: dict[int, int], heights: dict[int, Any]):
     """Records of all regions with run-local ids, ordered by frame and id.
 
-    JuPedSim's loader reads one region at a time and without ``z``, so
-    the whole table is read from its dataset.
+    ``z`` is computed from the geometry (:func:`.geometry.heights_at`):
+    JuPedSim's loader gives each region's x and y only.
     """
-    data = loader._trajectory[:]
+    data = np.concatenate([_region_rows(loader, r) for r in loader.load_region_ids()])
+    data["z"] = heights_at(data["x"], data["y"], data["region_id"], heights)
     jps_ids = np.array(sorted(agent_ids), dtype=data["id"].dtype)
     local_ids = np.array([agent_ids[int(i)] for i in jps_ids], dtype=jps_ids.dtype)
     data["id"] = local_ids[np.searchsorted(jps_ids, data["id"])]
@@ -1367,11 +1378,13 @@ class ScenarioResult:
 
     metrics: dict[str, Any]
     trajectory_file: str | None = None
-    # Set by the runner: JuPedSim agent id -> run-local id, and JuPedSim
-    # region id -> v3 region id. Without them (a result built by hand) the
-    # table is the first region's, with JuPedSim's ids.
+    # Set by the runner: JuPedSim agent id -> run-local id, JuPedSim region
+    # id -> v3 region id, and JuPedSim region id -> what z is computed from
+    # (see geometry.region_heights). Without all three (a result built by
+    # hand) the table is the first region's, with JuPedSim's ids.
     agent_ids: dict[int, int] | None = None
     region_names: dict[int, str] | None = None
+    region_heights: dict[int, Any] | None = None
 
     @property
     def success(self) -> bool:
@@ -1421,14 +1434,18 @@ class ScenarioResult:
         """Walkable area as a Shapely Polygon."""
         return self.metrics.get("walkable_polygon")
 
+    @property
+    def _has_id_maps(self) -> bool:
+        return None not in (self.agent_ids, self.region_names, self.region_heights)
+
     def _load_trajectory(self):
         """Structured array of the run's trajectory records (frame, id, x, y)."""
         if not self.trajectory_file or not os.path.exists(self.trajectory_file):
             raise FileNotFoundError("No trajectory file available")
 
         with jps.Hdf5TrajectoryLoader(pathlib.Path(self.trajectory_file)) as loader:
-            if self.agent_ids is not None:
-                return _all_regions(loader, self.agent_ids)
+            if self._has_id_maps:
+                return _all_regions(loader, self.agent_ids, self.region_heights)
             region_id = loader.load_region_ids()[0]
             return loader.load_region_trajectory(region_id)["frame"]["data"]
 
@@ -1441,7 +1458,7 @@ class ScenarioResult:
         import pandas as pd
 
         data = self._load_trajectory()
-        if self.region_names is None:
+        if not self._has_id_maps:
             return pd.DataFrame({name: data[name] for name in ("frame", "id", "x", "y")})
         table = pd.DataFrame({name: data[name] for name in ("frame", "id", "x", "y", "z")})
         table["region"] = pd.Series(data["region_id"]).map(self.region_names)
@@ -1838,6 +1855,7 @@ class ScenarioRunner:
             trajectory_file=self._output_file,
             agent_ids=dict(self._engine.agent_ids),
             region_names=self._engine.region_names,
+            region_heights=self._engine.region_heights,
         )
 
     def _agent_counts(self) -> tuple[int, int, int]:

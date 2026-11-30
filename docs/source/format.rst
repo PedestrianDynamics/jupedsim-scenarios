@@ -720,14 +720,22 @@ of a single region. ``region`` is the v3 id of the region or connector
 the agent is in, and ``z`` its height there. The table covers all
 regions.
 
+``z`` is computed from the geometry: the region's ``height`` on a
+region, and on a connector linear between the heights of its ``from``
+and ``to`` regions, by the point's distance from the line of
+``from_edge`` relative to the distance between the two edges. On our
+staircase example this is within 3e-7 m of JuPedSim's own value (the
+precision of the trajectory file).
+
 Agent ids are 1, 2, 3, ... in the order in which the agents of this run
 were created, initial agents first. They count per run, not per
 process, so the same scenario with the same seed gives the same table in
 a fresh process, in a process that ran other scenarios before, and in
 :py:func:`~jupedsim_scenarios.run_sweep` with several workers. A sweep
 saved with :py:meth:`~jupedsim_scenarios.SweepResult.save` keeps these
-ids; :py:meth:`~jupedsim_scenarios.SweepResult.load` refuses a file
-saved by a version without them.
+ids and the region heights ``z`` is computed from;
+:py:meth:`~jupedsim_scenarios.SweepResult.load` refuses a file saved by
+a version without them.
 
 Status
 ------

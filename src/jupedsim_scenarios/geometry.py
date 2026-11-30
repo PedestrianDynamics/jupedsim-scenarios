@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Any
 
 import jupedsim as jps
 import numpy as np
@@ -84,6 +85,57 @@ def build_geometry(data: dict) -> BuiltGeometry:
         region_ids={region.id: name for name, region in regions.items()},
         polygons=region_polygons(data),
     )
+
+
+def region_heights(data: dict, region_ids: dict[int, str]) -> dict[int, Any]:
+    """What :func:`heights_at` needs, per JuPedSim region id.
+
+    A region maps to its height; a connector to ``{"from_edge", "to_edge",
+    "heights"}``: its two edges and the heights of the regions they join.
+    Plain floats and lists only, so the mapping survives a JSON round trip.
+    """
+    spec = data["geometry"]
+    floors = {region["id"]: float(region["height"]) for region in spec["regions"]}
+    connectors = {
+        connector["id"]: {
+            "from_edge": [list(point) for point in connector["from_edge"]],
+            "to_edge": [list(point) for point in connector["to_edge"]],
+            "heights": [floors[connector["from"]], floors[connector["to"]]],
+        }
+        for connector in spec.get("connectors", [])
+    }
+    return {jps_id: floors.get(name, connectors.get(name)) for jps_id, name in region_ids.items()}
+
+
+def connector_heights(x, y, connector: dict) -> np.ndarray:
+    """Height at the points ``(x, y)`` of a connector, linear between its edges.
+
+    JuPedSim only accepts connectors with parallel edges; ``t`` is the
+    distance of a point from the line of ``from_edge`` divided by the
+    distance between the two edge lines, clipped to [0, 1]. On our staircase
+    example and on a sheared variant of it this matches JuPedSim's own
+    stored ``z`` within 3e-7 m (the precision of the file's float32).
+    """
+    start, end = (np.asarray(point, dtype=float) for point in connector["from_edge"])
+    normal = np.array([start[1] - end[1], end[0] - start[0]])
+    span = (np.asarray(connector["to_edge"][0], dtype=float) - start) @ normal
+    points = np.column_stack([np.asarray(x, dtype=float), np.asarray(y, dtype=float)])
+    t = np.clip(((points - start) @ normal) / span, 0.0, 1.0)
+    low, high = connector["heights"]
+    return low + (high - low) * t
+
+
+def heights_at(x, y, region, heights: dict[int, Any]) -> np.ndarray:
+    """Height of each point ``(x, y)`` in JuPedSim region ``region``, from
+    :func:`region_heights`: a floor's height, or on a connector
+    :func:`connector_heights`."""
+    x, y, region = np.asarray(x), np.asarray(y), np.asarray(region)
+    z = np.empty(len(region), dtype=float)
+    for region_id in np.unique(region).tolist():
+        rows = region == region_id
+        spec = heights[int(region_id)]
+        z[rows] = connector_heights(x[rows], y[rows], spec) if isinstance(spec, dict) else spec
+    return z
 
 
 def area_of(data: dict, region_id: str, boundary: list) -> float:

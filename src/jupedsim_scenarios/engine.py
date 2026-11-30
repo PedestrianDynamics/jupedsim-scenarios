@@ -39,7 +39,7 @@ from .agents import StartArea, checked_model, initial_number, stream_seed
 from .arrivals import Arrivals
 from .behaviours import Holds
 from .format_v3 import ScenarioFormatError
-from .geometry import build_geometry, target_area_boundaries
+from .geometry import build_geometry, region_heights, target_area_boundaries
 from .model import _build_model
 from .speed import Speeds
 
@@ -361,6 +361,12 @@ class Engine:
     def region_names(self) -> dict[int, str]:
         """JuPedSim region id to v3 region or connector id."""
         return dict(self._built.region_ids)
+
+    @property
+    def region_heights(self) -> dict[int, Any]:
+        """JuPedSim region id to what the trajectory's ``z`` is computed from,
+        see :func:`~jupedsim_scenarios.geometry.region_heights`."""
+        return region_heights(self._data, self._built.region_ids)
 
     @property
     def walkable_polygon(self) -> Any:

@@ -483,5 +483,37 @@ def test_loading_a_sweep_saved_without_id_maps_is_refused(tmp_path):
              "metrics": {"seed": 7, "success": True}}
     out = tmp_path / "earlier.json"
     out.write_text(json.dumps({"axes": {}, "seeds": [7], "meta": {}, "trials": [trial]}))
-    with pytest.raises(ValueError, match="no agent_ids and no region_names.*Run the sweep again"):
+    with pytest.raises(
+        ValueError, match="no agent_ids and no region_heights and no region_names.*Run the sweep again"
+    ):
         SweepResult.load(out)
+
+
+def test_loading_a_sweep_saved_without_region_heights_is_refused(tmp_path):
+    trial = {"index": 0, "axis_values": {}, "seed": 7, "trajectory_path": None,
+             "metrics": {"seed": 7, "success": True}, "agent_ids": None, "region_names": None}
+    out = tmp_path / "earlier.json"
+    out.write_text(json.dumps({"axes": {}, "seeds": [7], "meta": {}, "trials": [trial]}))
+    with pytest.raises(ValueError, match="the trials have no region_heights;.*Run the sweep again"):
+        SweepResult.load(out)
+
+
+def test_saved_sweep_gives_the_same_table_with_z(tmp_path):
+    """A loaded sweep gives the run's table, z included, on a staircase."""
+    pytest.importorskip("jupedsim")
+    from format_helpers import read_valid
+
+    from jupedsim_scenarios import Scenario, run_scenario
+
+    data = read_valid("staircase")
+    result = run_scenario(Scenario(data), seed=3, output_path=tmp_path / "stair.h5")
+    out = tmp_path / "sweep.json"
+    SweepResult(trials=[Trial(index=0, axis_values={}, seed=3, result=result)], seeds=[3]).save(out)
+
+    loaded = SweepResult.load(out).trials[0].result
+
+    assert loaded.region_heights == result.region_heights
+    table = loaded.trajectory_dataframe()
+    assert list(table.columns) == ["frame", "id", "x", "y", "z", "region"]
+    assert table.equals(result.trajectory_dataframe())
+    assert set(table["region"]) >= {"stair_lower", "stair_upper"}
