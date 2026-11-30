@@ -1,5 +1,8 @@
 """Closed routes, scenarios without exits and several regions on the native engine."""
 
+import json
+import re
+
 import pytest
 from format_helpers import VALID, bare_document, read_valid
 from shapely.geometry import Point, Polygon
@@ -11,7 +14,9 @@ from jupedsim_scenarios import (
     run_scenario,
     validate,
 )
-from jupedsim_scenarios.geometry import area_of
+from jupedsim_scenarios.agents import StartArea
+from jupedsim_scenarios.engine import Engine
+from jupedsim_scenarios.geometry import area_of, build_geometry
 
 WAIT = 2.0
 
@@ -236,3 +241,45 @@ def test_plot_of_several_floors_splits_trajectories_by_region():
     ground, upper, _ = (paths - before for paths, before in zip(with_paths, plain, strict=True))
     assert upper == result.metrics["total_agents"]
     assert 0 < ground <= upper
+
+
+CORRIDOR = "examples/assets/waiting-stage-corridor/scenario.json"
+CORRIDOR_AREA = "jps-distributions_0"
+
+
+def _corridor_document():
+    with open(CORRIDOR) as file:
+        return json.load(file)
+
+
+@pytest.mark.parametrize("seed", range(42, 142))
+def test_a_tight_start_area_is_filled_for_every_seed(seed):
+    Engine(_corridor_document(), seed=seed, dt=None, writer=None)
+
+
+def test_a_start_area_too_small_for_its_agents_names_the_counts():
+    data = _corridor_document()
+    data["start_areas"][CORRIDOR_AREA]["initial"]["number"] = 9
+
+    with pytest.raises(ScenarioFormatError) as caught:
+        Engine(data, seed=42, dt=None, writer=None)
+
+    assert caught.value.path == f"start_areas.{CORRIDOR_AREA}"
+    assert re.search(r"only \d of 9 agents could be placed", str(caught.value))
+    assert "enlarge the start area" in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("seed", "first"),
+    [
+        (42, [(1.58428245, 1.331506153), (1.098038751, 0.605014471), (1.088888271, 1.360057125)]),
+        (43, [(1.300118556, 0.659141731), (1.647753421, 1.106658399), (0.807996941, 0.76266409)]),
+    ],
+)
+def test_a_seed_placed_at_the_first_try_keeps_its_positions(seed, first):
+    data = _corridor_document()
+    start = StartArea(data, CORRIDOR_AREA, build_geometry(data), seed, 0)
+
+    positions = start.initial_positions(6)
+
+    assert [(round(x, 9), round(y, 9)) for x, y in positions[:3]] == first

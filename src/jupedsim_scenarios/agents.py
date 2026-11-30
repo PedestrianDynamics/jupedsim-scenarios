@@ -16,6 +16,7 @@ strict arrival tries every candidate before the run fails.
 from __future__ import annotations
 
 import math
+import re
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from types import SimpleNamespace
 
 import jupedsim as jps
 import numpy as np
+from jupedsim.distributions import AgentNumberError
 from shapely.geometry import Polygon
 
 from .agent_parameters import FIELD_BOUNDS, OVERRIDES_KEY, Bound, _bound_problem
@@ -48,11 +50,19 @@ from .simulation_init import (
 
 # Candidate positions a non-strict arrival tries per step.
 _TRIES = 8
+# Random placements of an initial population, each from its own seed.
+_PLACEMENT_TRIES = 5
 
 
 def stream_seed(seed: int, area_id: str, purpose: str) -> int:
     """Seed of one random stream of a start area, independent of the others."""
     return (seed + zlib.crc32(f"{area_id}:{purpose}".encode())) % (2**31)
+
+
+def _placed_count(error: AgentNumberError) -> int:
+    """How many agents the failed placement of ``error`` could place."""
+    found = re.search(r"Only (\d+) of", str(error.message))
+    return int(found.group(1)) if found else 0
 
 
 def _check_range(path: str, model_type: str, field: str, value: float) -> None:
@@ -195,10 +205,22 @@ class StartArea:
     # -- initial agents ---------------------------------------------------
 
     def initial_positions(self, number: int) -> list:
-        return self._spread(
-            lambda r: _distribute_positions_by_number(
-                self._spawn_area, number, 2 * r, r, self._stream("placement")
-            )
+        return self._spread(lambda r: self._place_initial(number, r))
+
+    def _place_initial(self, number: int, radius: float) -> list:
+        """Random placements from further seeds until one places every agent."""
+        placed = 0
+        for attempt in range(_PLACEMENT_TRIES):
+            purpose = "placement" if attempt == 0 else f"placement:{attempt}"
+            try:
+                return _distribute_positions_by_number(
+                    self._spawn_area, number, 2 * radius, radius, self._stream(purpose)
+                )
+            except AgentNumberError as error:
+                placed = max(placed, _placed_count(error))
+        raise ValueError(
+            f"only {placed} of {number} agents could be placed; "
+            "enlarge the start area or lower the number of agents"
         )
 
     def initial_draws(self, number: int) -> list[Draw]:
