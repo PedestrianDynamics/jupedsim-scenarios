@@ -1,0 +1,155 @@
+"""Thin exit and waypoint areas are reached on the native engine.
+
+JuPedSim marks the floor-field cells whose centre lies in a target area
+and counts an agent as arrived when it stands in one of them. An agent
+cannot come closer to a wall than about its radius and a model-dependent
+gap, so a strip at a wall thinner than that holds no cell an agent can
+stand in. Whether a given strip holds one depends on where the wall lies
+on the floor-field lattice, so the rooms below are 20.1 m wide, and also
+20.0 m for a single agent.
+"""
+
+import copy
+import json
+import pathlib
+
+import pytest
+from format_helpers import bare_document
+from shapely.geometry import Polygon
+
+from jupedsim_scenarios.engine import Engine
+from jupedsim_scenarios.geometry import target_area_boundaries
+
+WIDTH = 20.1
+MODELS = ("CollisionFreeSpeedModel", "SocialForceModel", "AnticipationVelocityModel")
+DEPTHS = (0.05, 0.1, 0.2, 0.25)
+FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+
+
+def _rect(x0, y0, x1, y1):
+    return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
+
+
+def _area(boundary):
+    return {"areas": [{"region": "floor", "boundary": boundary}]}
+
+
+def _room(model, depth, number, max_time=120, width=WIDTH):
+    data = bare_document(width, 10, max_time=max_time)
+    data["model"] = {"type": model, "agent_defaults": {"radius": 0.2}}
+    data["exits"] = {"main": _area(_rect(width - depth, 4, width, 6))}
+    data["start_areas"] = {
+        "hall": {"region": "floor", "boundary": _rect(1, 1, 8, 9), "initial": {"number": number}}
+    }
+    return data
+
+
+def _run(data):
+    engine = Engine(data, seed=None, dt=None, writer=None)
+    while not engine.finished:
+        engine.step()
+    return engine
+
+
+@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_forty_agents_leave_through_a_thin_exit_at_a_wall(model, depth):
+    engine = _run(_room(model, depth, 40))
+
+    counts = engine.counts()
+    assert counts["evacuated"] == 40, counts
+
+
+@pytest.mark.parametrize("width", (20.0, WIDTH))
+@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("depth", DEPTHS)
+def test_one_agent_alone_leaves_through_a_thin_exit_at_a_wall(model, depth, width):
+    engine = _run(_room(model, depth, 1, max_time=60, width=width))
+
+    assert engine.counts()["evacuated"] == 1
+    assert engine.time < 30
+
+
+def _waiting(engine):
+    return {engine.agent_ids[agent_id] for agent_id in engine._holds._release_at}
+
+
+def test_agents_wait_at_a_thin_waypoint_and_go_on():
+    data = _room("CollisionFreeSpeedModel", 1.0, 5)
+    data["waypoints"] = {
+        "desk": {
+            **_area(_rect(14, 0, 14.1, 10)),
+            "waiting_time": {"distribution": "constant", "mean": 3.0},
+        }
+    }
+    data["routes"] = {"r": {"targets": ["desk", "main"]}}
+    data["start_areas"]["hall"]["routes"] = [{"route": "r", "weight": 1.0}]
+    engine = Engine(data, seed=None, dt=None, writer=None)
+    waited = set()
+    while not engine.finished:
+        engine.step()
+        waited |= _waiting(engine)
+        for agent in engine._agents.values():
+            if agent.index > 0:
+                assert agent.local_id in waited  # went on only after its wait
+    assert waited == {1, 2, 3, 4, 5}
+    assert engine.counts()["evacuated"] == 5
+
+
+def test_agents_leave_through_a_thin_limited_exit_one_per_interval():
+    data = _room("CollisionFreeSpeedModel", 0.1, 6)
+    data["exits"]["main"]["max_throughput"] = 1.0
+    engine = Engine(data, seed=None, dt=None, writer=None)
+    removed = []
+    while not engine.finished:
+        engine.step()
+        removed += [engine.time for _ in engine.simulation.removed_agents()]
+    assert len(removed) == 6
+    assert set(engine.exits_taken.values()) == {"main"}
+    gaps = [b - a for a, b in zip(removed, removed[1:], strict=False)]
+    assert min(gaps) >= 1.0 - 1e-6
+
+
+def test_issue_15_exit_is_reached_by_agents_of_the_default_radius():
+    data = json.loads((FIXTURES / "issue_15_narrow_exit.json").read_text())
+    data["agent_profiles"]["profile_0"]["radius"]["mean"] = 0.2
+    # The fixture's start area is too small for an agent of this radius.
+    data["start_areas"]["jps-distributions_0"]["boundary"] = _rect(0, 0.5, 1, 1.5)
+    engine = _run(data)
+
+    assert engine.counts()["evacuated"] == 1
+    assert engine.time < 30
+
+
+REGION = Polygon(_rect(0, 0, WIDTH, 10))
+
+
+def test_a_deep_enough_area_is_handed_over_unchanged():
+    boundary = _rect(WIDTH - 1, 4, WIDTH, 6)
+
+    assert target_area_boundaries(boundary, REGION, 0.55) == [boundary]
+
+
+def test_a_thin_area_is_thickened_across_its_thin_side_only():
+    (grown,) = target_area_boundaries(_rect(WIDTH - 0.1, 4, WIDTH, 6), REGION, 0.55)
+
+    minx, miny, maxx, maxy = Polygon(grown).bounds
+    assert (miny, maxy) == pytest.approx((4, 6))
+    assert maxx == pytest.approx(WIDTH)
+    assert minx == pytest.approx(WIDTH - 0.65)
+
+
+def test_a_thin_area_does_not_grow_through_a_wall_into_another_part_of_its_region():
+    # A 0.2 m thick wall at x = 10 splits the room up to y = 9.
+    region = Polygon(_rect(0, 0, WIDTH, 10), [_rect(10, 0.5, 10.2, 9)])
+    grown = target_area_boundaries(_rect(9.9, 4, 10, 6), region, 0.55)
+
+    assert all(Polygon(boundary).bounds[2] <= 10 + 1e-9 for boundary in grown)
+
+
+def test_widened_areas_leave_the_document_unchanged():
+    data = _room("CollisionFreeSpeedModel", 0.1, 1, max_time=60)
+    before = copy.deepcopy(data)
+    _run(data)
+
+    assert data == before

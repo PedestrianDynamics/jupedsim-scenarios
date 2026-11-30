@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import jupedsim as jps
+import numpy as np
 from shapely.geometry import Polygon
 
 from .format_v3 import ScenarioFormatError, region_polygons
@@ -85,3 +86,44 @@ def build_geometry(data: dict) -> BuiltGeometry:
 def area_of(data: dict, region_id: str, boundary: list) -> float:
     """Walkable area in square metres of ``boundary`` within a region (holes excluded)."""
     return float(Polygon(boundary).intersection(region_polygons(data)[region_id]).area)
+
+
+def target_area_boundaries(boundary: list, region: Polygon, depth: float) -> list[list]:
+    """The areas JuPedSim gets for one target area in ``region``.
+
+    JuPedSim counts an agent as arrived when it stands in a floor-field cell
+    whose centre lies in the area. An area whose part in the region is at
+    least ``depth`` deep is handed over unchanged; a thinner one is
+    thickened by ``depth`` on both sides of its thin direction. Only the
+    grown parts connected to the area's own walkable part are kept, so it
+    does not reach through a wall into another part of the region.
+    """
+    walkable = Polygon(boundary).intersection(region)
+    if walkable.is_empty or not walkable.buffer(-depth / 2).is_empty:
+        return [boundary]
+    grown = _thicken(walkable, depth).intersection(region)
+    return [
+        [list(point) for point in piece.exterior.coords[:-1]]
+        for piece in _polygons(grown)
+        if piece.intersects(walkable)
+    ]
+
+
+def _thicken(shape, depth: float):
+    """``shape`` grown by ``depth`` across the short side of its bounding rectangle."""
+    # Shapely flags a division by zero for axis-parallel sides; the rectangle is right.
+    with np.errstate(divide="ignore", invalid="ignore"):
+        rectangle = shape.minimum_rotated_rectangle
+    a, b, c, d = (np.array(point) for point in rectangle.exterior.coords[:4])
+    if np.linalg.norm(b - a) < np.linalg.norm(c - b):
+        a, b, c, d = b, c, d, a
+    if np.linalg.norm(b - a) < depth:
+        return shape.buffer(depth, join_style="mitre")
+    across = (c - b) / np.linalg.norm(c - b) * depth
+    band = Polygon([a - across, b - across, c + across, d + across])
+    return shape.buffer(depth, join_style="mitre").intersection(band)
+
+
+def _polygons(shape) -> list[Polygon]:
+    parts = getattr(shape, "geoms", [shape])
+    return [part for part in parts if isinstance(part, Polygon) and not part.is_empty]

@@ -39,9 +39,35 @@ from .agents import StartArea, check_agent_fields, initial_number, stream_seed
 from .arrivals import Arrivals
 from .behaviours import Holds
 from .format_v3 import ScenarioFormatError, validate
-from .geometry import build_geometry
+from .geometry import build_geometry, target_area_boundaries
 from .model import _build_model, _translate_model
 from .speed import Speeds
+
+# JuPedSim counts an agent as arrived at a target when it stands in a
+# floor-field cell whose centre lies in the target's area. An agent stays
+# its radius and a gap away from a wall; the largest gap measured at the
+# models' defaults is 0.22 m (SocialForceModel). A target area needs its
+# radius, the gap and half a cell of depth so that a cell an agent can
+# stand in lies in it wherever the wall falls on the cell lattice.
+_WALL_GAP = 0.25
+_DEFAULT_RADIUS = 0.2
+
+
+def _largest_radius(data: dict) -> float:
+    """The largest radius an agent of the document is drawn around."""
+    defaults = data["model"].get("agent_defaults", {})
+    radii = [float(defaults.get("radius", _DEFAULT_RADIUS))]
+    for profile in data.get("agent_profiles", {}).values():
+        if "radius" in profile:
+            spec = profile["radius"]
+            radii.append(float(spec["mean"]) + float(spec.get("std") or 0.0))
+    return max(radii)
+
+
+def _target_depth(data: dict) -> float:
+    """Depth a target area needs so that every agent of the document can reach it."""
+    cell = jps.FloorfieldOptions().cell_size
+    return _largest_radius(data) + _WALL_GAP + cell / 2
 
 
 @dataclass
@@ -90,6 +116,7 @@ class Engine:
         self._holds = Holds(data, self.seed)
         # Agents a gate let through: JuPedSim id to the exit they leave by.
         self._leaving: dict[int, str] = {}
+        self._depth = _target_depth(data)
         self._add_targets()
         self._speeds = Speeds(data, self._built, self.simulation)
         self._agents: dict[int, _Agent] = {}
@@ -117,10 +144,13 @@ class Engine:
                 self._add_target(f"waypoints.{name}", name, jps.Waypoint(self._areas(spec)))
 
     def _areas(self, spec: dict) -> list:
-        regions = self._built.regions
+        """The (area, region) pairs of a target, thin areas widened to ``self._depth``."""
         return [
-            ([(x, y) for x, y in area["boundary"]], regions[area["region"]])
+            ([(x, y) for x, y in boundary], self._built.regions[area["region"]])
             for area in spec["areas"]
+            for boundary in target_area_boundaries(
+                area["boundary"], self._built.polygon(area["region"]), self._depth
+            )
         ]
 
     def _add_target(self, path: str, name: str, description) -> None:

@@ -340,6 +340,14 @@ An exit may have several areas, also in different regions. JuPedSim
 makes them one target, and each agent walks to the area with the lower
 travel time from where it is.
 
+JuPedSim counts an agent as arrived when it stands in a 0.2 m floor-field
+cell whose centre lies in the area, and agents keep a little away from
+walls, so an exit or waypoint area whose part in its region is thinner
+than the largest agent radius of the scenario plus 0.35 m (0.55 m for the
+default radius of 0.2 m) is handed to JuPedSim thickened by that depth on
+both sides of its thin direction, within its region; plots, checks and
+the summary use the area as drawn.
+
 Two areas of one exit capped at 2 agents/s admit 2 agents/s in total.
 Doors that are metered independently are separate exits. An agent that
 enters an exit with a limit stops where it entered and joins one queue,
