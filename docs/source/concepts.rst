@@ -83,6 +83,13 @@ into a before/after view of a run:
   ``TrajectoryData``) and draws the agent paths from a completed run
   on top of the plan. Use ``show_trajectories=False`` to force it off.
 
+A scenario of several regions is drawn as one panel per region that is
+not a connector (so a landing gets its own panel), each connector on the
+panel of the region it starts from, and ``plot()`` then
+returns a list of Axes instead of one. ``region=`` draws a single region
+or connector on one Axes. Trajectories are split by region, so for
+several floors pass the ``ScenarioResult`` of the run.
+
 .. code-block:: python
 
     result = run_scenario(scenario, seed=42)
@@ -102,7 +109,10 @@ written by the simulator.
 Three things to remember:
 
 - ``trajectory_dataframe()`` materializes the trajectory as a
-  pandas DataFrame compatible with :doc:`pedpy <pedpy:index>`. It
+  pandas DataFrame compatible with :doc:`pedpy <pedpy:index>`, with
+  the columns ``frame, id, x, y, z, region`` for all regions. Agent ids
+  are 1..N in the order the agents of this run were created, so the
+  same scenario and seed give the same table in any process. It
   needs pandas, which comes with the ``viz`` extra.
 - ``visualise()`` returns an interactive plotly animation of the run
   — agents coloured by speed, with a play button and time slider.
@@ -122,7 +132,7 @@ Three things to remember:
         result.cleanup()
 
 Analysis itself is done with PedPy, which takes the trajectory as a
-DataFrame:
+DataFrame. For a scenario of one region:
 
 .. code-block:: python
 
@@ -132,6 +142,11 @@ DataFrame:
         data=result.trajectory_dataframe(), frame_rate=result.frame_rate
     )
     area = pedpy.WalkableArea(result.walkable_polygon)
+
+PedPy works in the plane. For a scenario of several floors, select the
+rows of one region first and take that region's polygon;
+``result.walkable_polygon`` is then the union of all floors, which
+overlap.
 
 SweepResult — the persisted study
 =================================
@@ -170,11 +185,16 @@ the area used so far (0.2 m, 1.2 m/s) is added there.
 Other per-agent model fields (for example ``time_gap``) apply to all
 agents through ``model.agent_defaults``; set them with
 :py:meth:`~jupedsim_scenarios.Scenario.set_model_params`. A profile may
-hold such a field in the file, but the library rejects it when the
-scenario runs: per-area model fields do not run yet. Initial placement
-and arrivals resolve the same values. A setting outside the field's
-bounds raises :py:class:`~jupedsim_scenarios.AgentParameterError` before
-any agent is placed.
+set such a field for the agents it describes. Initial placement and
+arrivals resolve the same values. A per-agent model field outside its
+range raises :py:class:`~jupedsim_scenarios.ScenarioFormatError` with
+its path before any agent is placed;
+:py:func:`~jupedsim_scenarios.validate_agent_parameters` takes the
+scenario document and makes the same check without running. Gaussian
+draws of such a field are clipped to the range. Radius and desired speed
+must be above 0, which validation checks; their upper limits are checked
+by the setters and, in a document edited by hand, only when the agents
+are created (see :doc:`format`).
 
 Where each object lives
 =======================

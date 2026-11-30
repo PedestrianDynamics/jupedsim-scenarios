@@ -60,6 +60,14 @@ Routing and zones
    notebooks/howtos/06_set_zone_speed_factor
    notebooks/howtos/07_set_checkpoint_waiting_time
 
+Several floors
+==============
+
+.. toctree::
+   :maxdepth: 1
+
+   notebooks/howtos/13_staircase
+
 Parameter sweeps
 ================
 

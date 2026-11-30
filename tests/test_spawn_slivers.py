@@ -12,7 +12,7 @@ pytest.importorskip("jupedsim")
 import shapely  # noqa: E402
 from shapely.geometry import Polygon, box  # noqa: E402
 
-from jupedsim_scenarios.simulation_init import (  # noqa: E402
+from jupedsim_scenarios.placement import (  # noqa: E402
     _distribute_positions_by_number,
     _distribute_positions_until_filled,
 )

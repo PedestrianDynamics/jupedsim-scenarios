@@ -1,4 +1,4 @@
-"""Pin the documented safety multipliers in `simulation_init` (refs #53).
+"""Pin the documented safety multipliers of the placement radius and samplers (refs #53).
 
 A previous undocumented `mean + 3*std` margin in ``_get_max_agent_radius``
 silently rejected scenarios the Web-Based JuPedSim editor accepts (fixed
@@ -9,21 +9,22 @@ test instead of a user's scenario.
 
 from __future__ import annotations
 
-import math
-
 import numpy as np
 import pytest
 
 pytest.importorskip("jupedsim")
 
-from shapely.geometry import Polygon  # noqa: E402
-
-from jupedsim_scenarios.simulation_init import (  # noqa: E402
-    _estimate_max_capacity,
+from jupedsim_scenarios.population import (  # noqa: E402
     _get_max_agent_radius,
-    _normalize_speed_factor,
-    _sample_agent_values,
+    _sample_agent_values_with_profiles,
 )
+from jupedsim_scenarios.speed import normalize_speed_factor  # noqa: E402
+
+
+def _sample_agent_values(params, n_agents, rng):
+    """Radii and desired speeds of ``n_agents`` agents, without their profiles."""
+    radii, v0s, _ = _sample_agent_values_with_profiles(params, n_agents, rng)
+    return radii, v0s
 
 
 def test_get_max_agent_radius_returns_mean_radius():
@@ -34,23 +35,8 @@ def test_get_max_agent_radius_returns_mean_radius():
     assert _get_max_agent_radius(params) == 0.3
 
 
-def test_estimate_max_capacity_uses_half_packing_density():
-    # Pin the 0.5 random-packing factor documented in `_estimate_max_capacity`.
-    polygon = Polygon([(0, 0), (10, 0), (10, 10), (0, 10)])
-    radius = 0.2
-    expected = math.floor(polygon.area / (math.pi * radius * radius) * 0.5)
-    assert _estimate_max_capacity(polygon, radius) == expected
-
-
-def test_estimate_max_capacity_floors_radius_at_0_1():
-    # Pin the max(radius, 0.1) floor so a zero radius cannot blow up the
-    # capacity estimate to infinity.
-    polygon = Polygon([(0, 0), (1, 0), (1, 1), (0, 1)])
-    assert _estimate_max_capacity(polygon, 0.0) == _estimate_max_capacity(polygon, 0.1)
-
-
 def test_sample_agent_values_clamps_gaussian_mean_radius_to_1m():
-    # Pin the [0.1, 1.0] m mean clamp documented in `_sample_agent_values`.
+    # Pin the [0.1, 1.0] m mean clamp documented in `_sample_flat_values`.
     # The strict-inequality checks below distinguish "mean clamped before
     # sampling" (variance survives) from "post-sampling clip only" (all
     # samples collapse to 1.0). Removing the mean clamp while keeping
@@ -98,7 +84,7 @@ def test_sample_agent_values_constant_radius_passes_through():
 
 def test_normalize_speed_factor_caps_at_3():
     # Pin the (unclear — pending audit) cap so a silent change is caught.
-    assert _normalize_speed_factor(5.0) == 3.0
-    assert _normalize_speed_factor(-1.0) == 1.0
-    assert _normalize_speed_factor("not a number") == 1.0
-    assert _normalize_speed_factor(2.5) == 2.5
+    assert normalize_speed_factor(5.0) == 3.0
+    assert normalize_speed_factor(-1.0) == 1.0
+    assert normalize_speed_factor("not a number") == 1.0
+    assert normalize_speed_factor(2.5) == 2.5

@@ -1,64 +1,79 @@
 {
   "anticipationvelocitymodel": {
     "dt": 0.01,
-    "hash": "17f9b709241bb523256836d8ea31ee2edb652702d844d26c819444f29d295001",
+    "hash": "3a2052fdb6443483e179c372dac62ab6248c6b1ab5a2761ee3e4506c65e566bd",
     "model_type": "AnticipationVelocityModel",
     "seed": 42,
-    "time_to_all_arrived": 16.87
+    "time_to_all_arrived": 14.77
   },
   "collisionfreespeedmodel": {
     "dt": 0.01,
-    "hash": "d9212c51460ca5f8273695bac6e21d7090de5aa474655fc6880498550482bf05",
+    "hash": "fe225377dbc2dfd2925c6d1b1f59529dec8c03bf5e2fbff906f51a79e49e38fa",
     "model_type": "CollisionFreeSpeedModel",
     "seed": 42,
-    "time_to_all_arrived": 16.37
+    "time_to_all_arrived": 14.76
   },
   "collisionfreespeedmodelv2": {
     "dt": 0.01,
-    "hash": "d9212c51460ca5f8273695bac6e21d7090de5aa474655fc6880498550482bf05",
+    "hash": "ae82a0d303537f367f8390693162cc9a0dbfe1fbe7687d4d7b29e0285da63124",
     "model_type": "CollisionFreeSpeedModelV2",
     "seed": 42,
-    "time_to_all_arrived": 16.37
+    "time_to_all_arrived": 14.76
   },
   "collisionfreespeedmodelv3": {
     "dt": 0.01,
-    "hash": "e69a5c085bce47828bce224214b97d98dec18e8ab1cd6ccff1d0ae6cf8d7f901",
+    "hash": "78ea7e76814493cb1cfe095440d5f2765659de164448b809865001d218136f21",
     "model_type": "CollisionFreeSpeedModelV3",
     "seed": 42,
-    "time_to_all_arrived": 15.52
+    "time_to_all_arrived": 15.79
+  },
+  "exit_by_travel_time": {
+    "dt": 0.01,
+    "hash": "7b8a37734ccdc24a255ad390c47063a77e2859b63eb4b6f42d5e23d579a55cff",
+    "model_type": "CollisionFreeSpeedModel",
+    "seed": 42,
+    "time_to_all_arrived": 28.8
   },
   "flow_near_capacity": {
     "dt": 0.01,
-    "hash": "f5fb52feb8b712d84a18f3215777b8a75fcf7844f12c0bbdf79148d1bdd7c9e6",
+    "hash": "8e3bd24ab20558f47fb102d13475250628c6e74e1546b3fc072dfdb1620c7926",
     "model_type": "CollisionFreeSpeedModel",
     "seed": 42,
-    "time_to_all_arrived": 28.34
+    "time_to_all_arrived": 25.6
   },
   "generalizedcentrifugalforcemodel": {
     "dt": 0.01,
-    "hash": "db5fe273a75100c6b3c1a78e52e4a9dfe8f39d4c57f411ec499622635c479cbf",
+    "hash": "2dbd70968fab27d63fb6252d6fdc813a438fe34e11fd571c72c8aff29e8a3823",
     "model_type": "GeneralizedCentrifugalForceModel",
     "seed": 42,
-    "time_to_all_arrived": 18.73
+    "time_to_all_arrived": 17.51
   },
   "socialforcemodel": {
     "dt": 0.01,
-    "hash": "af1cd4baa6df5b54a6ac57c0262ab63ec33f444e955ede7c426b30bdcf13aacb",
+    "hash": "43dbfdc2926084933879b8ae911299e3c1da21067a8f52ad15f21ab99006f7dc",
     "model_type": "SocialForceModel",
     "seed": 42,
-    "time_to_all_arrived": 15.23
+    "time_to_all_arrived": 15.25
+  },
+  "staircase": {
+    "dt": 0.01,
+    "hash": "5e8a50167ea09d25cba8928e3b8efca7ee6d331f5e64e4a9b9f863362bc45516",
+    "model_type": "CollisionFreeSpeedModel",
+    "seed": 42,
+    "time_to_all_arrived": 239.82,
+    "platform": "Darwin-arm64"
   },
   "two_windows_initial": {
     "dt": 0.01,
-    "hash": "68e84a6c2fcf8743483a29e89e68a2d4f8abf268f63fc8cd3bb9375a82913c06",
+    "hash": "b46785ecefc75cadccfe33a734ee861cf236d19b7d1d76231b63e8959741d94f",
     "seed": 42,
-    "time_to_all_arrived": 83.6
+    "time_to_all_arrived": 83.33
   },
   "warpdrivermodel": {
     "dt": 0.05,
-    "hash": "13d4562483e59fa5c0d1c0a104f708160bf8c21e602ce0ab55c787618f0457d4",
+    "hash": "f7715b7f0c4b872a67b5c1b515c843f17b0bc4e31649f804462c485e10da294c",
     "model_type": "WarpDriverModel",
     "seed": 42,
-    "time_to_all_arrived": 15.55
+    "time_to_all_arrived": 14.85
   }
 }

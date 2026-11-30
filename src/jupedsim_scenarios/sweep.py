@@ -90,6 +90,33 @@ def _run_trial(
         )
 
 
+def _pairs(mapping: Mapping[int, Any] | None) -> list[list[Any]] | None:
+    """``mapping`` as ``[key, value]`` pairs; JSON would turn its int keys into strings."""
+    if mapping is None:
+        return None
+    return [[key, value] for key, value in mapping.items()]
+
+
+def _from_pairs(pairs: list[list[Any]] | None) -> dict[int, Any] | None:
+    """The int-keyed dict :func:`_pairs` wrote."""
+    if pairs is None:
+        return None
+    return {int(key): value for key, value in pairs}
+
+
+_ID_MAP_FIELDS = ("agent_ids", "region_names", "region_heights")
+
+
+def _require_id_maps(trials: list[dict], path: str | pathlib.Path) -> None:
+    """Every saved trial carries the id map fields, possibly ``null`` for a failed run."""
+    missing = sorted({name for t in trials for name in _ID_MAP_FIELDS if name not in t})
+    if missing:
+        raise ValueError(
+            f"{path}: the trials have no {' and no '.join(missing)}; the file was saved "
+            "by an earlier version of jupedsim_scenarios. Run the sweep again."
+        )
+
+
 def _walkable_or_none(scenario: Scenario):
     """The walkable polygon, or ``None`` for a scenario with several regions."""
     try:
@@ -194,7 +221,7 @@ class SweepResult:
         return sum(t.result.cleanup() for t in self.trials)
 
     def save(self, path: str | pathlib.Path) -> None:
-        """Persist sweep metadata (axes, seeds, per-trial paths + metrics) as JSON.
+        """Persist sweep metadata (axes, seeds, per-trial paths, metrics, id maps) as JSON.
 
         The trajectory files themselves are NOT moved — they stay
         where ``run_sweep``'s ``output_dir`` put them. Pair with
@@ -213,6 +240,9 @@ class SweepResult:
                     "seed": t.seed,
                     "trajectory_path": t.result.trajectory_file,
                     "metrics": dict(t.result.metrics),
+                    "agent_ids": _pairs(t.result.agent_ids),
+                    "region_names": _pairs(t.result.region_names),
+                    "region_heights": _pairs(t.result.region_heights),
                 }
                 for t in self.trials
             ],
@@ -229,8 +259,14 @@ class SweepResult:
         ``FileNotFoundError``. The metrics-derived properties on
         ``ScenarioResult`` (success, evacuation_time, …) work either
         way because they read from the metrics dict.
+
+        A file without the agent id map, region names and region heights
+        of each trial (written by an earlier version) is refused with
+        ``ValueError``: its tables could not be given with run-local ids
+        and ``z``. Run the sweep again.
         """
         data = json.loads(pathlib.Path(path).read_text())
+        _require_id_maps(data["trials"], path)
         trials = [
             Trial(
                 index=t["index"],
@@ -239,6 +275,9 @@ class SweepResult:
                 result=ScenarioResult(
                     metrics=dict(t["metrics"]),
                     trajectory_file=t.get("trajectory_path"),
+                    agent_ids=_from_pairs(t.get("agent_ids")),
+                    region_names=_from_pairs(t.get("region_names")),
+                    region_heights=_from_pairs(t.get("region_heights")),
                 ),
             )
             for t in data["trials"]

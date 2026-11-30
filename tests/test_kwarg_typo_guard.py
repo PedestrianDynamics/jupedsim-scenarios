@@ -81,7 +81,7 @@ def test_build_model_forwards_warpdriver_params(monkeypatch):
     # being dropped by a builder that ignores sim_params.
     import jupedsim as jps
 
-    from jupedsim_scenarios.runner import _build_model
+    from jupedsim_scenarios.model import _build_model
 
     received = {}
     monkeypatch.setattr(jps, "WarpDriverModel", lambda **kwargs: received.update(kwargs))

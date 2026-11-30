@@ -134,8 +134,9 @@ def test_flow_mode_stretches_every_window(corridor_scenario):
 
 # --- placement dry run -----------------------------------------------------
 # Exported app scenario: four static start areas of 10 agents, radius 0.2.
-# The capacity formula allows 23 in 'jps-distributions_2' but the placer
-# fits only 17 with seed 2, so the formula alone is optimistic.
+# The capacity formula allows 23 in 'jps-distributions_2' but the placement
+# of a run (five random tries) fits only 21 with seed 4, so the formula
+# alone is optimistic.
 
 FOUR_START_AREAS = pathlib.Path(__file__).parent / "fixtures" / "four_start_areas"
 
@@ -149,12 +150,12 @@ def four_start_areas():
 
 
 def test_dry_run_refuses_count_the_placer_cannot_fit(four_start_areas):
-    four_start_areas.seed = 2
+    four_start_areas.seed = 4
     assert max_agents_for_start_area(four_start_areas, "jps-distributions_2") == 23
     before = copy.deepcopy(four_start_areas.raw)
     with pytest.raises(CapacityError, match="mode='flow'") as exc:
-        four_start_areas.scale_agents(2)
-    assert "'jps-distributions_2': requested 20, fits 17 with this seed" in str(exc.value)
+        four_start_areas.scale_agents(2.2)
+    assert "'jps-distributions_2': requested 22, fits 21 with this seed" in str(exc.value)
     assert four_start_areas.raw == before
 
 
@@ -166,8 +167,77 @@ def test_dry_run_passes_when_the_placer_fits(four_start_areas):
 
 
 def test_dry_run_is_seed_specific(four_start_areas):
-    # The scenario's own seed (420) places 20 everywhere; the sweep applies
-    # the check once for that seed, so seed 2 can still fail per trial.
-    four_start_areas.scale_agents(2)
+    # The scenario's own seed (420) places 22 everywhere; the sweep applies
+    # the check once for that seed, so seed 4 can still fail per trial.
+    four_start_areas.scale_agents(2.2)
     counts = [a["initial"]["number"] for a in four_start_areas.start_areas.values()]
-    assert counts == [20, 20, 20, 20]
+    assert counts == [22, 22, 22, 22]
+
+
+def test_a_run_places_exactly_what_the_dry_run_accepts(four_start_areas):
+    from jupedsim_scenarios import ScenarioFormatError, ScenarioRunner
+
+    accepted = four_start_areas.copy()
+    accepted.scale_agents(2.2)
+    with ScenarioRunner(accepted) as runner:
+        assert runner.agent_count == 88
+
+    refused = four_start_areas.copy()
+    refused.seed = 4
+    for area in refused.start_areas.values():
+        area["initial"]["number"] = 22
+    with pytest.raises(ScenarioFormatError, match="only 21 of 22 agents") as caught:
+        ScenarioRunner(refused)
+    assert caught.value.path == "start_areas.jps-distributions_2"
+
+
+# --- several regions -------------------------------------------------------
+
+STAIRCASE = pathlib.Path(__file__).parent / "format" / "valid" / "staircase.json"
+
+
+def _staircase_without_arrivals(boundary=None, number=None):
+    import json
+
+    from jupedsim_scenarios import Scenario
+
+    data = json.loads(STAIRCASE.read_text())
+    office = data["start_areas"]["office"]
+    office.pop("arrivals")
+    if boundary is not None:
+        office["boundary"] = boundary
+    if number is not None:
+        office["initial"] = {"number": number}
+    return Scenario(raw=data)
+
+
+def test_scale_agents_on_several_regions_accepts_what_a_run_places():
+    pytest.importorskip("jupedsim")
+    from jupedsim_scenarios import ScenarioRunner
+
+    scenario = _staircase_without_arrivals()
+    scenario.scale_agents(1.2)
+    assert scenario.start_areas["office"]["initial"]["number"] == 60
+    with ScenarioRunner(scenario) as runner:
+        assert runner.agent_count == 60
+
+
+def test_scale_agents_on_several_regions_refuses_what_a_run_cannot_place():
+    pytest.importorskip("jupedsim")
+    from jupedsim_scenarios import ScenarioFormatError, ScenarioRunner
+
+    # A 0.6 m strip: the capacity rule allows 11, the placement fits 10 with seed 1.
+    strip = [[1, 14], [6, 14], [6, 14.6], [1, 14.6]]
+    scenario = _staircase_without_arrivals(strip, number=1)
+    scenario.seed = 1
+    before = copy.deepcopy(scenario.raw)
+    assert max_agents_for_start_area(scenario, "office") == 11
+    with pytest.raises(CapacityError, match="'office': requested 11, fits 10 with this seed"):
+        scenario.scale_agents(11)
+    assert scenario.raw == before
+
+    by_hand = _staircase_without_arrivals(strip, number=11)
+    by_hand.seed = 1
+    with pytest.raises(ScenarioFormatError, match="only 10 of 11 agents") as caught:
+        ScenarioRunner(by_hand)
+    assert caught.value.path == "start_areas.office"

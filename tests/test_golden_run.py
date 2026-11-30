@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import platform
 import sys
 
 import pytest
@@ -47,6 +48,11 @@ def test_golden_run_matches_app(name, tmp_path):
     expected = EXPECTED.get(name)
     if expected is None:
         pytest.skip(f"no expected entry for {name}")
+    recorded_on = expected.get("platform")
+    if recorded_on and recorded_on != f"{platform.system()}-{platform.machine()}":
+        # Runs across several regions differ in the last digits between
+        # platforms, so their hash holds only where it was recorded.
+        pytest.skip(f"{name} was recorded on {recorded_on}")
 
     out = tmp_path / f"{name}.h5"
     summary = run_fixture(

@@ -1,14 +1,4 @@
-"""desired_speed* keys must survive distribution-parameter processing (#73).
-
-The reduced param views built in ``simulation_init`` whitelist keys under
-their legacy ``v0*`` names, but the public Scenario API stores the
-canonical ``desired_speed*`` names (``_migrate_speed_aliases``). The
-``set_agent_params`` compat mirror masked this for the mean; distributions
-authored via ``add_start_area`` (or loaded from modern JSON) silently
-lost mean, std, and distribution — every agent spawned at the 1.2 default
-with no spread. Same bug class as #67 (strict_spawning drop). This pins
-the canonical keys through ``_process_distributions`` and the sampler.
-"""
+"""The desired speed of add_start_area and set_agent_params reaches the agents (#73)."""
 
 from __future__ import annotations
 
@@ -19,87 +9,7 @@ pytest.importorskip("jupedsim")
 
 from format_helpers import bare_document
 
-from jupedsim_scenarios import Scenario, run_scenario
-from jupedsim_scenarios.simulation_init import (
-    _process_distributions,
-    _sample_agent_values,
-)
-
-
-def _data(params):
-    return {
-        "distributions": {
-            "jps-distributions_0": {
-                "coordinates": [[0, 0], [4, 0], [4, 4], [0, 4]],
-                "parameters": {"number": 5, **params},
-            }
-        }
-    }
-
-
-def _reduced(params):
-    _, dist_params = _process_distributions(_data(params))
-    return dist_params["jps-distributions_0"]
-
-
-def test_modern_keys_reach_reduced_view():
-    reduced = _reduced(
-        {
-            "desired_speed": 0.6,
-            "desired_speed_std": 0.3,
-            "desired_speed_distribution": "gaussian",
-        }
-    )
-    assert reduced["v0"] == 0.6
-    assert reduced["v0_std"] == 0.3
-    assert reduced["v0_distribution"] == "gaussian"
-
-
-def test_legacy_keys_still_pass_through():
-    reduced = _reduced({"v0": 0.9, "v0_std": 0.2, "v0_distribution": "gaussian"})
-    assert reduced["v0"] == 0.9
-    assert reduced["v0_std"] == 0.2
-    assert reduced["v0_distribution"] == "gaussian"
-
-
-def test_modern_keys_win_over_legacy():
-    # The set_agent_params mirror writes both spellings with equal values;
-    # if they ever diverge the canonical name is the source of truth.
-    reduced = _reduced({"desired_speed": 0.6, "v0": 1.4})
-    assert reduced["v0"] == 0.6
-
-
-def test_explicit_null_does_not_shadow_legacy_keys():
-    # A JSON payload may carry "desired_speed": null next to a valid
-    # legacy v0 — null means "not provided", not "override with None".
-    reduced = _reduced(
-        {
-            "desired_speed": None,
-            "v0": 0.9,
-            "desired_speed_std": None,
-            "v0_std": 0.2,
-            "desired_speed_distribution": None,
-            "v0_distribution": "gaussian",
-        }
-    )
-    assert reduced["v0"] == 0.9
-    assert reduced["v0_std"] == 0.2
-    assert reduced["v0_distribution"] == "gaussian"
-
-
-def test_reduced_view_samples_gaussian_spread():
-    reduced = _reduced(
-        {
-            "desired_speed": 1.0,
-            "desired_speed_std": 0.3,
-            "desired_speed_distribution": "gaussian",
-        }
-    )
-    rng = np.random.RandomState(0)
-    _, v0s = _sample_agent_values(reduced, 500, rng)
-    v0s = np.asarray(v0s, dtype=float)
-    assert float(v0s.mean()) == pytest.approx(1.0, abs=0.1)
-    assert float(v0s.std()) == pytest.approx(0.3, abs=0.1)
+from jupedsim_scenarios import Scenario, ScenarioRunner, run_scenario
 
 
 def test_add_start_area_mean_reaches_agents_end_to_end():
@@ -120,3 +30,45 @@ def test_add_start_area_mean_reaches_agents_end_to_end():
 
     slow, fast = evac(0.6), evac(1.5)
     assert slow > fast * 1.5, (slow, fast)
+
+
+def _speeds(configure) -> np.ndarray:
+    """Desired speeds of the 100 agents a start area set up by ``configure`` places."""
+    s = Scenario(raw=bare_document(20, 10, seed=7, max_time=60))
+    configure(s)
+    s.add_exit([(19.5, 4), (20, 4), (20, 6), (19.5, 6)])
+    with ScenarioRunner(s, seed=7) as runner:
+        speeds = [agent.state.desired_speed for agent in runner.agents()]
+        result = runner.result()
+    result.cleanup()
+    assert len(speeds) == 100
+    return np.asarray(speeds, dtype=float)
+
+
+AREA = [(0.5, 0.5), (9.5, 0.5), (9.5, 9.5), (0.5, 9.5)]
+SPREAD = {
+    "desired_speed": 1.0,
+    "desired_speed_std": 0.3,
+    "desired_speed_distribution": "gaussian",
+}
+
+
+def test_add_start_area_spread_reaches_agents():
+    speeds = _speeds(lambda s: s.add_start_area(AREA, number=100, **SPREAD))
+    assert speeds.mean() == pytest.approx(1.0, abs=0.1)
+    assert speeds.std() == pytest.approx(0.3, abs=0.1)
+
+
+def test_set_agent_params_spread_reaches_agents():
+    def configure(s):
+        s.add_start_area(AREA, number=100)
+        s.set_agent_params(0, **SPREAD)
+
+    speeds = _speeds(configure)
+    assert speeds.mean() == pytest.approx(1.0, abs=0.1)
+    assert speeds.std() == pytest.approx(0.3, abs=0.1)
+
+
+def test_constant_speed_has_no_spread():
+    speeds = _speeds(lambda s: s.add_start_area(AREA, number=100, desired_speed=1.0))
+    assert set(speeds) == {1.0}

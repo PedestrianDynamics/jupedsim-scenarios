@@ -65,7 +65,10 @@
     "max_time": 1000
   },
   "model": {
-    "type": "CollisionFreeSpeedModelTordeux2016"
+    "type": "CollisionFreeSpeedModel",
+    "agent_defaults": {
+      "neighbor_repulsion_anisotropy": 0.5
+    }
   },
   "agent_profiles": {
     "profile_0": {

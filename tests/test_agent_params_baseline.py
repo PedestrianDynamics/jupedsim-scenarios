@@ -19,7 +19,7 @@ import pytest
 
 pytest.importorskip("jupedsim")
 
-from jupedsim_scenarios.simulation_init import create_agent_state
+from jupedsim_scenarios.agent_parameters import create_agent_state
 
 FIXTURE = Path(__file__).parent / "fixtures" / "agent_params_baseline_0_7_4.json"
 AREA_PARAMS = {"radius": 0.25, "v0": 1.3}

@@ -6,7 +6,7 @@ into a load → mutate → run → analyse flow that matches what
 scientists building and sweeping scenarios actually want.
 """
 
-from .agent_parameters import AgentParameterError, validate_agent_parameters
+from .agents import validate_agent_parameters
 from .capacity import PRACTICAL_PACKING_FACTOR, max_agents_for_start_area
 from .format_v3 import ScenarioFormatError, validate
 from .local import run_local
@@ -14,6 +14,8 @@ from .population import (
     PopulationMixError,
     allocate_counts,
     load_population_presets,
+    sample_flow_arrival,
+    sample_flow_arrival_with_profile,
 )
 from .runner import (
     CapacityError,
@@ -24,7 +26,6 @@ from .runner import (
     run_scenario,
     save_scenario,
 )
-from .simulation_init import sample_flow_arrival, sample_flow_arrival_with_profile
 from .sweep import SweepResult, Trial, run_sweep, run_sweep_from_factory
 
 
@@ -34,7 +35,6 @@ def scale_agents(scenario: Scenario, factor: float, *, mode: str = "count") -> N
 
 
 __all__ = [
-    "AgentParameterError",
     "PRACTICAL_PACKING_FACTOR",
     "PopulationMixError",
     "CapacityError",

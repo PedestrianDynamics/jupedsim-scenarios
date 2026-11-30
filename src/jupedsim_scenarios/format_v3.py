@@ -9,8 +9,10 @@ reported by path, for example ``start_areas.office.initial.number``.
 from __future__ import annotations
 
 import math
+import numbers
 from typing import Any
 
+import numpy as np
 from shapely.geometry import Polygon
 
 FORMAT_VERSION = 3
@@ -28,6 +30,8 @@ MODEL_TYPES = (
     "WarpDriverModel",
 )
 SAMPLED_DISTRIBUTIONS = ("constant", "gaussian")
+# Per-agent fields whose value, or a profile's mean, must be above 0.
+POSITIVE_AGENT_FIELDS = ("radius", "desired_speed")
 PREMOVEMENT_DISTRIBUTIONS = ("gamma", "lognormal", "weibull", "uniform")
 # Range of the pre-movement parameters each family needs; uniform also
 # needs a <= b.
@@ -75,14 +79,17 @@ def _fail(path: str, message: str) -> ScenarioFormatError:
 
 
 def _is_number(value: Any) -> bool:
-    """A finite int or float, never a boolean."""
+    """A finite real number, numpy scalars included, never a boolean."""
     return (
-        isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        isinstance(value, numbers.Real)
+        and not isinstance(value, (bool, np.bool_))
+        and math.isfinite(value)
     )
 
 
 def _is_integer(value: Any) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+    """An integer, numpy integers included, never a boolean."""
+    return isinstance(value, numbers.Integral) and not isinstance(value, (bool, np.bool_))
 
 
 def _object(value: Any, path: str) -> dict:
@@ -233,13 +240,17 @@ def _check_model(value: Any, path: str) -> None:
     for key in ("parameters", "agent_defaults"):
         if key in model:
             _number_map(model[key], _join(path, key))
+    defaults = model.get("agent_defaults", {})
+    for field in POSITIVE_AGENT_FIELDS:
+        if field in defaults:
+            _number(defaults[field], _join(path, f"agent_defaults.{field}"), above=0)
 
 
-def _check_distribution(value: Any, path: str, allowed: tuple) -> None:
+def _check_distribution(value: Any, path: str, allowed: tuple, *, positive: bool = False) -> None:
     dist = _object(value, path)
     _keys(dist, path, ("distribution", "mean"), ("std",))
     _distribution_name(dist, path, allowed)
-    _number(dist["mean"], _join(path, "mean"))
+    _number(dist["mean"], _join(path, "mean"), above=0 if positive else None)
     if dist["distribution"] == "gaussian" and "std" not in dist:
         raise _fail(_join(path, "std"), "is required for a gaussian distribution")
     if "std" in dist:
@@ -250,7 +261,10 @@ def _check_profiles(value: Any, path: str) -> None:
     for name, profile in _entries(value, path).items():
         profile_path = _join(path, name)
         for field, dist in _object(profile, profile_path).items():
-            _check_distribution(dist, _join(profile_path, field), SAMPLED_DISTRIBUTIONS)
+            positive = field in POSITIVE_AGENT_FIELDS
+            _check_distribution(
+                dist, _join(profile_path, field), SAMPLED_DISTRIBUTIONS, positive=positive
+            )
 
 
 def _check_waiting_time(value: Any, path: str) -> None:
@@ -365,8 +379,10 @@ def _check_premovement(value: Any, path: str) -> None:
         _integer(pre["seed"], _join(path, "seed"), 0)
 
 
-def _check_weighted(value: Any, path: str, key: str, weight_key: str) -> None:
-    for i, item in enumerate(_array(value, path)):
+def _check_weighted(
+    value: Any, path: str, key: str, weight_key: str, min_items: int = 0
+) -> None:
+    for i, item in enumerate(_array(value, path, min_items)):
         item_path = f"{path}[{i}]"
         _keys(_object(item, item_path), item_path, (key, weight_key))
         _string(item[key], _join(item_path, key))
@@ -380,7 +396,7 @@ def _check_start_area(value: Any, path: str, max_time: float) -> None:
     _string(area["region"], _join(path, "region"))
     _polygon(area["boundary"], _join(path, "boundary"))
     if "profiles" in area:
-        _check_weighted(area["profiles"], _join(path, "profiles"), "profile", "share")
+        _check_weighted(area["profiles"], _join(path, "profiles"), "profile", "share", 1)
     if "routes" in area:
         _check_weighted(area["routes"], _join(path, "routes"), "route", "weight")
     if "initial" in area:
@@ -420,6 +436,24 @@ def _region_polygon(region: dict) -> Polygon:
     return Polygon(region["boundary"], region.get("holes", []))
 
 
+def connector_polygon(connector: dict) -> Polygon:
+    """Horizontal projection of a connector: the quadrilateral spanned by its two edges."""
+    first, second = connector["from_edge"], connector["to_edge"]
+    crossed = Polygon([*first, *reversed(second)])
+    if crossed.is_valid:
+        return crossed
+    return Polygon([*first, *second])
+
+
+def region_polygons(data: dict) -> dict[str, Polygon]:
+    """Polygon of every region, and the projection of every connector, by id."""
+    geometry = data["geometry"]
+    polygons = {r["id"]: _region_polygon(r) for r in geometry["regions"]}
+    for connector in geometry.get("connectors", []):
+        polygons[connector["id"]] = connector_polygon(connector)
+    return polygons
+
+
 def _check_unique(ids: list[tuple[str, str]], what: str) -> None:
     seen: set[str] = set()
     for path, ident in ids:
@@ -453,10 +487,7 @@ def _check_connections(data: dict, floors: dict) -> None:
 
 
 def _check_inside(boundary: list, region_id: str, floors: dict, path: str) -> None:
-    """Valid polygon without holes that overlaps its region.
-
-    Connectors have no polygon of their own, so their areas are not tested.
-    """
+    """Valid polygon without holes that overlaps its region or connector projection."""
     polygon = Polygon(boundary)
     if not polygon.is_valid or polygon.area == 0:
         raise _fail(path, "must be a valid polygon")
@@ -482,14 +513,27 @@ def _check_placements(data: dict, regions: set, floors: dict) -> None:
             _check_placed(item, regions, floors, _join(section, name))
 
 
+def _check_area_profiles(items: list, profiles: dict, path: str) -> None:
+    """Each profile of a start area is known and listed once."""
+    seen: dict[str, int] = {}
+    for i, item in enumerate(items):
+        name, item_path = item["profile"], f"{path}.profiles[{i}].profile"
+        _check_reference(name, profiles, item_path, "profile")
+        if name in seen:
+            raise _fail(item_path, f"profile '{name}' is already listed at profiles[{seen[name]}]")
+        seen[name] = i
+
+
 def _check_start_area_references(data: dict) -> None:
     profiles, routes = data.get("agent_profiles", {}), data.get("routes", {})
     for name, area in data["start_areas"].items():
         path = _join("start_areas", name)
-        for i, item in enumerate(area.get("profiles", [])):
-            _check_reference(item["profile"], profiles, f"{path}.profiles[{i}].profile", "profile")
+        _check_area_profiles(area.get("profiles", []), profiles, path)
         for i, item in enumerate(area.get("routes", [])):
             _check_reference(item["route"], routes, f"{path}.routes[{i}].route", "route")
+        if "routes" not in area and not data.get("exits"):
+            # Without routes an agent walks to the nearest exit.
+            raise _fail(path, "needs routes in a scenario without exits")
 
 
 def _check_route_targets(data: dict) -> None:
@@ -507,9 +551,9 @@ def _check_route_targets(data: dict) -> None:
 def _check_references(data: dict) -> None:
     geometry = data["geometry"]
     floors = {r["id"]: _region_polygon(r) for r in geometry["regions"]}
-    regions = set(floors) | {c["id"] for c in geometry.get("connectors", [])}
+    projections = region_polygons(data)
     _check_connections(data, floors)
-    _check_placements(data, regions, floors)
+    _check_placements(data, set(projections), projections)
     _check_start_area_references(data)
     _check_route_targets(data)
 

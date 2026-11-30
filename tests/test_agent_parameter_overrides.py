@@ -13,8 +13,8 @@ from jupedsim_scenarios.agent_parameters import (  # noqa: E402
     OVERRIDES_KEY,
     PER_AGENT_FIELDS,
     active_overrides,
+    create_agent_state,
 )
-from jupedsim_scenarios.simulation_init import create_agent_state  # noqa: E402
 
 EXCLUDED = {
     "radius",

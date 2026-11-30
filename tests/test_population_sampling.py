@@ -1,28 +1,20 @@
-"""Per-profile sampling of fixed-count and fill-area spawn areas."""
+"""Per-profile sampling of radius and desired speed."""
 
 from __future__ import annotations
 
-import json
-import pathlib
-from types import SimpleNamespace
-
-import jupedsim as jps
 import numpy as np
-import pytest
-import shapely
-from format_helpers import corridor_engine_input
 
-from jupedsim_scenarios.population import GROUPS_KEY, allocate_counts
-from jupedsim_scenarios.simulation_init import (
+from jupedsim_scenarios.population import (
+    GROUPS_KEY,
     _get_max_agent_radius,
-    _sample_agent_values,
-    build_geometry,
-    dry_run_static_placement,
-    initialize_simulation_from_json,
+    _sample_agent_values_with_profiles,
 )
 
-FIXTURES = pathlib.Path(__file__).parent / "fixtures"
-KEY = "jps-distributions_0"
+
+def _sample_agent_values(params, n_agents, rng):
+    """Radii and desired speeds of ``n_agents`` agents, without their profiles."""
+    radii, v0s, _ = _sample_agent_values_with_profiles(params, n_agents, rng)
+    return radii, v0s
 
 
 def _group(
@@ -124,37 +116,6 @@ def test_max_radius_uses_effective_mean():
     assert _get_max_agent_radius({GROUPS_KEY: [group]}) == 1.0
 
 
-def test_fill_area_allocates_on_placed_count(tmp_path):
-    data, walkable_wkt = corridor_engine_input()
-
-    def profile(radius):
-        return {
-            "desired_speed": {"mean": 1.2, "std": None, "distribution": "constant"},
-            "radius": {"mean": radius, "std": None, "distribution": "constant"},
-        }
-
-    data["population_profiles"] = {"a": profile(0.15), "b": profile(0.2)}
-    params = data["distributions"][KEY]["parameters"]
-    params.update(distribution_mode="by_percentage", percentage=40)
-    params["population_mix"] = [
-        {"profile": "a", "share": 70},
-        {"profile": "b", "share": 30},
-    ]
-    config_path = tmp_path / "config.json"
-    config_path.write_text(json.dumps(data))
-
-    polygon = shapely.from_wkt(walkable_wkt)
-    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
-    _, positions, agent_radii, _ = initialize_simulation_from_json(
-        str(config_path), simulation, SimpleNamespace(polygon=polygon)
-    )
-    placed = simulation.agent_count()
-    radii = list(agent_radii.values())
-    assert placed == len(positions) > 10
-    assert radii.count(0.15) + radii.count(0.2) == placed
-    assert radii.count(0.15) == allocate_counts([70, 30], placed)[0]
-
-
 def test_sampling_statistics_match_profile():
     # 4 standard errors of the sample mean / std with a deterministic seed;
     # the clip at [0.1, 5.0] m/s is >4 sigma away, so its effect is < 1e-4.
@@ -163,52 +124,3 @@ def test_sampling_statistics_match_profile():
     _, v0s = _sample_agent_values(params, n, np.random.RandomState(0))
     assert abs(v0s.mean() - mean) < 4 * std / np.sqrt(n)
     assert abs(v0s.std() - std) < 4 * std / np.sqrt(2 * n)
-
-
-def _large_radius_mix_config(tmp_path, number):
-    data, walkable_wkt = corridor_engine_input()
-
-    def profile(radius):
-        return {
-            "desired_speed": {"mean": 1.2, "std": None, "distribution": "constant"},
-            "radius": {"mean": radius, "std": None, "distribution": "constant"},
-        }
-
-    data["population_profiles"] = {"big": profile(0.4), "small": profile(0.15)}
-    params = data["distributions"][KEY]["parameters"]
-    params["number"] = number
-    params["population_mix"] = [
-        {"profile": "big", "share": 50},
-        {"profile": "small", "share": 50},
-    ]
-    path = tmp_path / "config.json"
-    path.write_text(json.dumps(data))
-    return data, path
-
-
-def _real_run_outcome(data, path):
-    polygon = shapely.from_wkt(corridor_engine_input()[1])
-    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
-    try:
-        initialize_simulation_from_json(str(path), simulation, SimpleNamespace(polygon=polygon))
-    except Exception:
-        return "rejected"
-    return "accepted"
-
-
-def _dry_run_outcome(data, number):
-    polygon = shapely.from_wkt(corridor_engine_input()[1])
-    try:
-        dry_run_static_placement(data, polygon, KEY, number, 42)
-    except ValueError:
-        return "rejected"
-    return "accepted"
-
-
-@pytest.mark.parametrize("number,expected", [(10, "accepted"), (30, "rejected")])
-def test_dry_run_matches_real_run_for_large_radius_mix(tmp_path, number, expected):
-    data, path = _large_radius_mix_config(tmp_path, number)
-    before = json.dumps(data, sort_keys=True)
-    assert _dry_run_outcome(data, number) == expected
-    assert json.dumps(data, sort_keys=True) == before
-    assert _real_run_outcome(data, path) == expected

@@ -19,7 +19,9 @@ from jupedsim_scenarios import (
     save_scenario,
     validate,
 )
-from jupedsim_scenarios.engine_input import to_engine_input
+from jupedsim_scenarios.agents import _sampling_params
+from jupedsim_scenarios.model import _translate_model
+from jupedsim_scenarios.population import GROUPS_KEY
 
 VALID_DIR = FORMAT_DIR / "valid"
 LEGACY = pathlib.Path(__file__).parent / "legacy_inputs"
@@ -192,7 +194,7 @@ def test_switching_the_model_moves_parameters_to_their_section(corridor_v3):
     model = corridor_v3.raw["model"]
     assert model.get("parameters", {}) == {}
     assert model["agent_defaults"]["strength_neighbor_repulsion"] == 3.0
-    to_engine_input(corridor_v3.raw)
+    _translate_model(corridor_v3.raw)
 
 
 def test_gaussian_without_std_keeps_the_document_valid(corridor_v3):
@@ -200,14 +202,11 @@ def test_gaussian_without_std_keeps_the_document_valid(corridor_v3):
     validate(corridor_v3.raw)
 
 
-def _engine_profile(scenario, area_id):
-    from jupedsim_scenarios.engine_input import engine_ids
-
-    engine, _ = to_engine_input(scenario.raw)
-    (item,) = engine["distributions"][engine_ids(scenario.raw)["start_areas", area_id]][
-        "parameters"
-    ]["population_mix"]
-    return engine["population_profiles"][item["profile"]]
+def _engine_group(scenario, area_id):
+    """The radius and speed group the agents of a single-profile start area are drawn from."""
+    area = scenario.raw["start_areas"][area_id]
+    (group,) = _sampling_params(scenario.raw, area_id, area)[GROUPS_KEY]
+    return group
 
 
 def test_set_agent_params_writes_only_the_named_field(corridor_v3):
@@ -216,16 +215,16 @@ def test_set_agent_params_writes_only_the_named_field(corridor_v3):
     (profile,) = corridor_v3.raw["agent_profiles"].values()
     assert profile == {"radius": {"distribution": "constant", "mean": 0.25}}
     corridor_v3.raw["model"]["agent_defaults"]["desired_speed"] = 1.1
-    assert _engine_profile(corridor_v3, "hall")["desired_speed"]["mean"] == 1.1
+    assert _engine_group(corridor_v3, "hall")["v0"] == 1.1
 
 
 def test_set_agent_params_follows_agent_defaults_added_later(corridor_v3):
     corridor_v3.set_agent_params("hall", radius=0.25)
     (profile,) = corridor_v3.raw["agent_profiles"].values()
     assert profile == {"radius": {"distribution": "constant", "mean": 0.25}}
-    assert _engine_profile(corridor_v3, "hall")["desired_speed"]["mean"] == 1.2
+    assert _engine_group(corridor_v3, "hall")["v0"] == 1.2
     corridor_v3.raw["model"]["agent_defaults"]["desired_speed"] = 0.6
-    assert _engine_profile(corridor_v3, "hall")["desired_speed"]["mean"] == 0.6
+    assert _engine_group(corridor_v3, "hall")["v0"] == 0.6
     validate(corridor_v3.raw)
 
 
@@ -264,7 +263,7 @@ def test_set_agent_params_creates_a_profile_that_follows_the_agent_defaults(corr
     profile = corridor_v3.raw["agent_profiles"]["hall"]
     assert profile == {"desired_speed": {"distribution": "constant", "mean": 0.9}}
     assert corridor_v3.start_areas["hall"]["profiles"] == [{"profile": "hall", "share": 1.0}]
-    assert _engine_profile(corridor_v3, "hall")["radius"]["mean"] == 0.25
+    assert _engine_group(corridor_v3, "hall")["radius"] == 0.25
 
 
 def test_scale_agents_scales_initial_and_windows(two_windows_scenario):
@@ -301,6 +300,10 @@ def test_old_names_are_gone(corridor_v3, name):
 
 def test_waiting_corridor_agents_wait(corridor_v3):
     pytest.importorskip("jupedsim")
+    # Each agent stays its whole wait inside the desk with isotropic
+    # repulsion in this crowd; with JuPedSim's anisotropy 0.5 one agent of
+    # ten waits at the desk's edge, held back by the agents already in it.
+    corridor_v3.raw["model"].setdefault("agent_defaults", {})["neighbor_repulsion_anisotropy"] = 0.0
     result = run_scenario(corridor_v3, seed=1)
     try:
         df = result.trajectory_dataframe()
@@ -318,6 +321,13 @@ def test_summary_names_start_areas_and_routes(corridor_v3):
     assert "hall: 10 agents" in text
     assert "r: desk -> main" in text
     assert "Start areas:   1" in text
+
+
+def test_summary_names_the_scenario_by_the_path_it_was_loaded_from(monkeypatch):
+    monkeypatch.chdir(FORMAT_DIR)
+    scenario = load_scenario(pathlib.Path("valid") / "waiting_corridor.json")
+
+    assert scenario.summary().splitlines()[0] == "Scenario: valid/waiting_corridor.json"
 
 
 def test_errors_name_the_v3_id():

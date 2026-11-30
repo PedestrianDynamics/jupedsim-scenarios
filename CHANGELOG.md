@@ -15,66 +15,149 @@ Scenarios are now files of the scenario format version 3, one
 `scenario.json` described in `docs/source/format.rst`. Files of the
 earlier format are no longer loaded.
 
+Scenarios run on JuPedSim's own targets and routes: every exit and
+waypoint is a JuPedSim target, and agents follow routes to the targets'
+areas instead of being steered to a point. This is what lets several
+floors, exit choice by travel time and closed routes run. The same
+scenario and seed give other results than before; see "Changed".
+
 ### Added
 
 - Scenario format version 3: one `scenario.json` that runs on its own,
   with regions and connectors, exits and waypoints made of areas, zones,
   start areas with an initial population and arrival windows, agent
   profiles, routes, and an `editor` object the library ignores and
-  keeps. The reference page is `docs/source/format.rst`. The library
-  runs single-region scenarios; several regions, connectors, a scenario
-  without an exit, closed routes, routes that name a target twice,
-  separate areas of one target and profile fields other than radius and
-  desired speed are valid in the file and rejected at run time with a
-  `ScenarioFormatError`.
-- Each value has one place in the file. Model-level parameters go in
-  `model.parameters` and per-agent fields in `model.agent_defaults`; a
-  name in the other section is rejected with the section it belongs to.
-  A profile distribution holds `distribution`, `mean` and, for a
-  Gaussian, `std`, and no bounds. An exit can only be the last target of
-  a route, and an arrival window starts before `simulation.max_time`.
+  keeps. The reference page is `docs/source/format.rst`.
 - A JSON Schema for the format, `jupedsim_scenarios/schema/scenario-v3.json`,
   with the `$id` `https://www.jupedsim.org/schemas/scenario/v3.json`.
 - `validate(document)` checks a document in Python and raises
   `ScenarioFormatError` with the path of the first entry that breaks a
   rule, for example `start_areas.office.initial.number`.
+- Several regions joined by connectors (floors, landings, stairs) run.
+  Any area names its region, which may be a connector; a zone without a
+  boundary covers its whole region.
+- An exit or waypoint may have several areas, also in different
+  regions; each agent walks to the one with the lower travel time.
+- Closed routes, which do not end in an exit, run: their agents start
+  again at the first target until `max_time`. A scenario needs no exit
+  if every start area has routes. A route may name a target more than
+  once. Such a run that reaches `max_time` with only agents on closed
+  routes left has the status `completed` and counts as a success;
+  `metrics["all_evacuated"]` stays false.
+- An agent profile may set any per-agent field of the model, such as
+  `time_gap`. Constant values and Gaussian means must lie in the
+  model's range, checked at set-up with the path of the field; Gaussian
+  draws are clipped to that range, each field on its own.
+- Each value has one place in the file. Model-level parameters go in
+  `model.parameters` and per-agent fields in `model.agent_defaults`; a
+  name in the other section is rejected with the section it belongs to.
+  A profile distribution holds `distribution`, `mean` and, for a
+  Gaussian, `std`, and no bounds. An exit can only be the last target of
+  a route, and an arrival window starts before `simulation.max_time`. A
+  radius or desired speed, in `model.agent_defaults` or as the mean of a
+  profile, must be above 0, and a start area's `profiles` lists at least
+  one profile, each once.
+- `CollisionFreeSpeedModel` (`CollisionFreeSpeedModelV2` in 0.11.0)
+  takes the per-agent field `neighbor_repulsion_anisotropy` of JuPedSim
+  2.0. Without a value the library uses JuPedSim's own default, 0.5.
+- `Scenario.plot(region=...)` draws one region or connector. A scenario
+  of several regions is drawn as one panel per region that is not a
+  connector (a landing gets its own panel), and `plot()` then returns a
+  list of Axes; trajectories are split by region.
 - `Scenario.regions`, `Scenario.start_areas`, `Scenario.seed` and
   `Scenario.model_type` as properties over the document,
   `Scenario.set_initial_count` and `Scenario.set_arrivals`.
 - `ScenarioResult.arrivals_not_created`, the number of declared
   arrivals a run did not create before it ended.
+- A how-to notebook that runs the staircase example on two floors.
 - `scripts/convert_legacy_scenario.py`, a development script that
   converts a scenario of the old format and lists what it could not
   carry over faithfully.
 
-### Removed
-
-- The `jps-scenarios` command (`run`, `sweep`, `report`) and the module
-  `jupedsim_scenarios.cli`. Use `run_scenario`, `run_sweep` and
-  `run_local` from Python.
-- `jupedsim_scenarios.report` and its HTML report. Analysis is done with
-  PedPy on the trajectory files.
-- `ScenarioResult.as_pedpy_trajectory()`. Build the PedPy object with
-  `pedpy.TrajectoryData(data=result.trajectory_dataframe(), frame_rate=result.frame_rate)`.
-- `create_agent_parameters`. `create_agent_state(model_type, params,
-  global_params)` returns the JuPedSim 2.0 model state and takes no
-  position, journey or stage.
-- The `ori_x` and `ori_y` columns of `trajectory_dataframe()`. JuPedSim's
-  HDF5 trajectory does not store the orientation.
-- Loading scenarios of the old format (a JSON file with `distributions`
-  and `journeys_v2`, a separate `.wkt` geometry, or a JSON file with
-  `walkable_area_wkt`). `load_scenario` raises `ScenarioFormatError` at
-  `format_version` for such a file. Open it in the web editor, which
-  converts it to format 3, and download it again.
-- `Scenario.walkable_area_wkt`. Read `Scenario.walkable_polygon`; change
-  the geometry in `scenario.raw["geometry"]["regions"]`.
-- The `set_agent_params` keys `number`, `distribution_mode`,
-  `percentage`, `use_flow_spawning`, `flow_start_time`, `flow_end_time`
-  and `agent_parameter_overrides`. They raise `TypeError`; use
-  `set_initial_count`, `set_arrivals` or agent profiles.
-
 ### Changed
 
+- Results differ from earlier releases for the same scenario and seed:
+  JuPedSim 2.0 replaces 1.4, and agents are routed to the area of their
+  next target by JuPedSim's floor field instead of being steered to a
+  point of it. `docs/dev/2026-11-29-engine-comparison.md` compares both
+  ways of routing on JuPedSim 2.0 over the scenarios of the repository:
+  every scenario differs by less than 10 % in mean evacuation time; the
+  largest difference is the faster-is-slower example, +7.2 % on four
+  seeds and +5.4 % on twenty. Those scenarios have one exit each and no
+  throughput limit or closed route. A 500-agent room with a 4 m exit
+  area set directly into its wall evacuates in 65 s against 92 s, about
+  30 % faster (9.3 against 6.2 agents/s). Agents leave along the whole
+  exposed edge of such an area; we have not isolated how much of the
+  difference comes from that. When the flow through an opening
+  matters, model the door as a gap in the wall with the exit area behind
+  it (5.5 agents/s in the same room), or set `max_throughput`.
+- `CollisionFreeSpeedModel` uses JuPedSim's default 0.5 for
+  `neighbor_repulsion_anisotropy` when a scenario does not set it,
+  instead of 0 (the isotropic repulsion of JuPedSim 1.4): neighbours
+  in front repel more than those beside. Results of every scenario on
+  this model that does not set the field change. A scenario converted
+  with `scripts/convert_legacy_scenario.py` does not get the field
+  either, so it runs with 0.5; set
+  `model.agent_defaults.neighbor_repulsion_anisotropy` to 0 for the
+  repulsion it had before.
+- A start area without routes sends each agent to the exit with the
+  lowest travel time from where it is created. Before, an agent went
+  through every waypoint with a behaviour, in file order, and then to
+  the exit nearest in a straight line. A waypoint is now used only by
+  the routes that name it.
+- An exit or waypoint area thinner than a threshold depth, the largest
+  agent radius plus 0.35 m (0.55 m for the default radius), and holding
+  no floor-field cell an agent can stand in, is swept by that depth
+  across its thin direction, each part only as far as the first wall,
+  before JuPedSim gets it, so that agents can reach it: JuPedSim tests
+  arrival on its 0.2 m floor-field cells, and agents keep a little away
+  from walls. Agents then arrive up to that depth before the drawn edge:
+  one created in that band of a thin exit leaves at once. Plots and
+  checks use the area as drawn.
+- A wait starts when the agent enters the waypoint; the agent then
+  stands at a point inside the area until its time is up. Gaussian
+  waits are drawn per agent and visit, with a floor of 0.1 s.
+- A throughput limit queues agents first in, first out and lets them
+  through on a schedule of one every `1 / max_throughput` seconds,
+  shared across the target's areas, so the limit is met on average, also
+  with a large `dt` or an interval shorter than `dt`; a gate that stood
+  idle saves up no releases. At an exit the agent is removed where it
+  stands when it is let through, so in a playback it can disappear just
+  before the exit area (0.28 m in the one case we measured; up to the
+  threshold depth before a thin exit's drawn edge).
+- A zone multiplies each agent's own desired speed; where zones
+  overlap, the factor furthest from 1 applies. Pre-movement holds an
+  agent at desired speed 0.
+- An arrival that is not strict tries at most 8 positions per time step
+  to find room; a strict one tries all.
+- If the initial agents of a start area do not fit at the first random
+  placement, the library tries up to four more seeds derived from the
+  run's seed. If all fail, the set-up stops with `ScenarioFormatError`
+  at the start area, saying how many agents could be placed.
+- `ScenarioResult.trajectory_dataframe()` has the columns
+  `frame, id, x, y, z, region` (the v3 region id), for all regions, also
+  for a scenario of one region. Agent ids are 1..N in the order the
+  agents of the run were created, in the table, in
+  `ScenarioResult.visualise()` and in a sweep saved and loaded again.
+  The same scenario and seed give the same table in a fresh process, in
+  a reused one and in `run_sweep` with several workers. `z` is computed
+  from the geometry: a region's height, and on a connector linear
+  between the heights of the regions it joins.
+- `SweepResult.load` refuses a file saved by an earlier version, which
+  lacks the agent id maps and region heights; run the sweep again.
+- The placement check of `scale_agents` places the agents as a run
+  with the scenario's seed does, so it accepts a count exactly when that
+  run places it.
+- `validate_agent_parameters(document)` checks a v3 document: every
+  field of `model.agent_defaults` and of each profile must belong to the
+  model and lie in its range, and for the generalized centrifugal force
+  model the effective `b_max` must not be below `b_min` (compared by
+  their means, for each pair an agent can get; the pair of
+  `model.agent_defaults` alone only when a start area has no profiles).
+  An agent whose Gaussian draws give `b_max` below `b_min` gets the
+  larger of the two as `b_max`. It raises
+  `ScenarioFormatError` with the path. It no longer takes `model_type`
+  and the settings.
 - `pandas` and `pedpy` are no longer installed with the library. They
   are part of the `viz` extra: `pandas` for
   `ScenarioResult.trajectory_dataframe()` and `SweepResult.to_dataframe()`,
@@ -96,8 +179,12 @@ earlier format are no longer loaded.
   Model parameters lose their prefixes (`gcfm_`, `sfm_`, `v2_`, `wd_`,
   ...); `set_model_params` takes the names of the current model, for
   example `time_gap`, and raises `TypeError` for any other name.
+- `CollisionFreeSpeedModel` (`CollisionFreeSpeedModelV2` in 0.11.0)
+  without a value for the neighbor repulsion uses the library default
+  (2.6) instead of the JuPedSim 1.4 default (8.0).
 - `load_scenario` reads a `scenario.json` file, a directory holding one,
-  or a ZIP archive holding one, and validates it. `save_scenario`
+  or a ZIP archive holding one, and validates it; `source_path`, shown
+  by `summary()`, keeps the path as it was given. `save_scenario`
   validates the scenario and writes `scenario.json`: a path ending in
   `.json` is that file, a `.zip` path gets a ZIP holding it, any other
   path is a directory that receives it. The document's key order and its
@@ -119,7 +206,13 @@ earlier format are no longer loaded.
   | `max_agents_for_distribution` | `max_agents_for_start_area` |
   | `capacity.distribution_walkable_area` | `capacity.start_area_walkable_area` |
   | the `distribution_id` keyword of the setters | `start_area_id` |
+  | `Scenario.stages`, `add_stage`, `remove_stage`, `list_stages` | `Scenario.waypoints`, `add_waypoint`, `remove_waypoint`, `list_waypoints` |
+  | `Scenario.set_checkpoint_waiting_time` | `Scenario.set_waypoint_waiting_time` |
+  | `Scenario.journeys` | `Scenario.routes`, a read-only mapping of route id to `{"targets": [...]}` |
+  | `plot(show_journeys=...)` | `plot(show_routes=...)` |
 
+  `summary()`, the HTML summary and the plot legend say "Waypoints" and
+  "Routes".
 - Ids generated by `add_*` follow the section: `start_area_0`,
   `exit_0`, `waypoint_0`, `zone_0`. Exits and waypoints share one id
   namespace.
@@ -138,37 +231,65 @@ earlier format are no longer loaded.
 - `scale_agents` scales `initial.number` and every window's `number`;
   `mode="flow"` stretches the windows and leaves the initial population
   alone.
-- A waypoint is used only by the routes that name it. The fallback that
-  chained all waypoints in file order is gone; a scenario without routes
-  sends each agent to the exit nearest to where it is created.
-- `CollisionFreeSpeedModel` (`CollisionFreeSpeedModelV2` in 0.11.0) has
-  a new per-agent field `neighbor_repulsion_anisotropy`. It defaults to
-  0, the isotropic repulsion of JuPedSim 1.4, and not to JuPedSim's 0.5.
-- `CollisionFreeSpeedModel` (`CollisionFreeSpeedModelV2` in 0.11.0)
-  without a value for the neighbor repulsion uses the library default
-  (2.6) instead of the JuPedSim 1.4 default (8.0).
-- Agents are steered with `agent.reroute(steer_to=...)`; the library
-  creates no JuPedSim stages or journeys. `stage_map` and the journey
-  ids hold the library's own numbering.
-- The golden-run baselines in `tests/golden/expected.json` were recorded
-  with this library on JuPedSim 2.0. Five of the eight fixtures converted
-  from the old format keep the evacuation time they had on JuPedSim
-  1.4.2. A ninth fixture, `two_windows_initial`, pins arrivals next to an
-  initial population.
+- The golden-run baselines in `tests/golden/expected.json` are recorded
+  with this library on JuPedSim 2.0. Fixtures for two windows next to an
+  initial population, the staircase and exit choice by travel time are
+  added.
 
-- The Python API uses JuPedSim 2.0's routing terms. `Scenario.stages`,
-  `add_stage`, `remove_stage`, `list_stages` and
-  `set_checkpoint_waiting_time` are now `Scenario.waypoints`,
-  `add_waypoint`, `remove_waypoint`, `list_waypoints` and
-  `set_waypoint_waiting_time`. `Scenario.journeys` is now
-  `Scenario.routes`, a read-only mapping of route id to
-  `{"targets": [...]}` read from the file's `routes` section.
-  `plot(show_journeys=...)` is now `plot(show_routes=...)`, and
-  `summary()`, the HTML summary and the plot legend say "Waypoints" and
-  "Routes".
+### Removed
+
+- The `jps-scenarios` command (`run`, `sweep`, `report`) and the module
+  `jupedsim_scenarios.cli`. Use `run_scenario`, `run_sweep` and
+  `run_local` from Python.
+- `jupedsim_scenarios.report` and its HTML report. Analysis is done with
+  PedPy on the trajectory files.
+- The modules `jupedsim_scenarios.simulation_init` and
+  `jupedsim_scenarios.direct_steering_runtime`, which steered agents to
+  points, with `initialize_simulation_from_json`,
+  `dry_run_static_placement`, `uses_complete_config`,
+  `fallback_placement_index`, `build_agent_path_state`, the aliases
+  `random_point_in_polygon`, `find_nearest_exit`, `sample_agent_values`
+  and `clip_exit_to_walkable`, and the runner's `spawning_info` with its
+  `stage_map`, `agent_profiles` and `agent_journeys` maps. The library
+  creates no JuPedSim stages or journeys. A caller of
+  `initialize_simulation_from_json`, such as the web application of this
+  project, stays on an earlier release until it runs scenarios with
+  `run_scenario`. `sample_flow_arrival` and
+  `sample_flow_arrival_with_profile` stay importable from
+  `jupedsim_scenarios`.
+- `validate_population`, `attach_population_groups`, `MIX_KEY` and
+  `SUPPORTED_DISTRIBUTIONS` of `jupedsim_scenarios.population`.
+- `AgentParameterError`. Agent parameters outside their range raise
+  `ScenarioFormatError` with the path of the field.
+- `ScenarioResult.as_pedpy_trajectory()`. Build the PedPy object with
+  `pedpy.TrajectoryData(data=result.trajectory_dataframe(), frame_rate=result.frame_rate)`.
+- `create_agent_parameters`. `create_agent_state(model_type, params,
+  global_params)` returns the JuPedSim 2.0 model state and takes no
+  position, journey or stage.
+- The `ori_x` and `ori_y` columns of `trajectory_dataframe()`. JuPedSim's
+  HDF5 trajectory does not store the orientation.
+- Loading scenarios of the old format (a JSON file with `distributions`
+  and `journeys_v2`, a separate `.wkt` geometry, or a JSON file with
+  `walkable_area_wkt`). `load_scenario` raises `ScenarioFormatError` at
+  `format_version` for such a file. Open it in the web editor, which
+  converts it to format 3, and download it again.
+- `Scenario.walkable_area_wkt`. Read `Scenario.walkable_polygon` (one
+  region) or `Scenario.regions`; change the geometry in
+  `scenario.raw["geometry"]["regions"]`.
+- The `set_agent_params` keys `number`, `distribution_mode`,
+  `percentage`, `use_flow_spawning`, `flow_start_time`, `flow_end_time`
+  and `agent_parameter_overrides`. They raise `TypeError`; use
+  `set_initial_count`, `set_arrivals` or agent profiles.
 
 ### Fixed
 
+- Numpy numbers, such as the values of a sweep axis built with
+  `np.arange`, are accepted wherever the file or a setter expects a
+  number or an integer, and are stored as plain Python numbers, also
+  when they are in a document given to `Scenario(raw=...)`, so the
+  scenario saves as JSON. Before, `set_initial_count` and
+  `set_arrivals` refused a numpy integer. A boolean is not accepted as
+  a count.
 - Two runs of one scenario with arrivals and one seed in one process,
   for example the trials of a sequential `run_sweep`, give the same
   trajectory. Before, arrivals drew their target and route from
@@ -176,12 +297,9 @@ earlier format are no longer loaded.
 - A run that ends with declared arrivals not created reports status
   `timeout` and no success. Before, it reported `completed` once the
   created agents had left.
-- `ScenarioRunner.result()` called during a run writes the rows JuPedSim's
-  HDF5 writer still buffers, so the trajectory holds every recorded
-  frame.
 - Arrivals in a scenario without routes were not created, and the run
-  was reported as completed with zero agents. They now head for their
-  nearest exit.
+  was reported as completed with zero agents. They are now created and
+  head for the exit with the lowest travel time.
 - Arrivals are created inside their own window. Arrival `k` of a window
   is due at `start + k * (end - start) / number`. Before, the agents of
   all windows were spread over the span from the first start to the
@@ -194,8 +312,8 @@ earlier format are no longer loaded.
 - Pre-movement works without the web app. The sampler was imported from
   a module that only the web app has; it is now part of the library.
 - A strict arrival window stops the run with an error when one of its
-  arrivals cannot be created at its due time. Before, `strict` had no
-  effect.
+  arrivals cannot be created at its due time. Before, `strict_spawning`
+  was passed on but had no effect.
 - A blocked arrival of a window that is not strict is created as soon
   as the start area has room, also after its window has ended.
 - A window is no longer rejected at set-up for its arrival rate unless it

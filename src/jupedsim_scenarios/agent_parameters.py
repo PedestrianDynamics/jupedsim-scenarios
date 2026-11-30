@@ -1,17 +1,18 @@
-"""Per-agent parameter fields, their settings keys, bounds and overrides.
+"""Per-agent parameter fields, their settings keys, bounds, overrides and states.
 
-A spawn area may carry ``agent_parameter_overrides``, shaped
+The ``params`` of :func:`create_agent_state` may carry
+``agent_parameter_overrides``, shaped
 ``{"<model_type>": {"<jupedsim_field>": <number>}}``. Only the entry for the
-active model applies; absent means the area inherits the global settings.
+active model applies; absent means the agent takes the global settings.
 """
 
 from __future__ import annotations
 
-import json
 import math
 import numbers
 from dataclasses import dataclass
 
+import jupedsim as jps
 import numpy as np
 
 OVERRIDES_KEY = "agent_parameter_overrides"
@@ -49,8 +50,8 @@ PER_AGENT_FIELDS: dict[str, dict[str, tuple[tuple[str, ...], float]]] = {
         "range_neighbor_repulsion": (("range_neighbor_repulsion",), 0.1),
         "strength_geometry_repulsion": (("v2_strength_geometry_repulsion",), 5.0),
         "range_geometry_repulsion": (("v2_range_geometry_repulsion",), 0.02),
-        # 0 keeps the isotropic repulsion the other V2 defaults were chosen for.
-        "neighbor_repulsion_anisotropy": (("v2_neighbor_repulsion_anisotropy",), 0.0),
+        # JuPedSim's own default (CollisionFreeSpeedModelState).
+        "neighbor_repulsion_anisotropy": (("v2_neighbor_repulsion_anisotropy",), 0.5),
     },
     "CollisionFreeSpeedModelV3": {
         field: ((f"v3_{field}",), default) for field, default in _V3_AGENT_DEFAULTS.items()
@@ -95,8 +96,8 @@ _POSITIVE = Bound(0, None, True, False)
 _V3_MIN_RANGE = Bound(0.01, None, False, False)
 
 # JuPedSim v1.4.2 CheckModelConstraint, plus library bounds for divisors and
-# quantities that cannot be negative. GCFM b_max >= b_min is cross-field and
-# is checked separately.
+# quantities that cannot be negative. The cross-field GCFM rule
+# b_max >= b_min is checked by agents.check_agent_fields.
 FIELD_BOUNDS: dict[str, dict[str, Bound]] = {
     "CollisionFreeSpeedModel": {
         "time_gap": _TIME_GAP,
@@ -153,12 +154,101 @@ def active_overrides(params: dict, model_type: str) -> dict[str, float]:
     return dict(overrides.get(model_type) or {})
 
 
-# Fields no override may set, for any model.
-_EXCLUDED_FIELDS = ("radius", "desired_speed")
+def _first_set(global_params, names, default):
+    """Return the first attribute in ``names`` present on ``global_params``."""
+    for name in names:
+        value = getattr(global_params, name, None)
+        if value is not None:
+            return value
+    return default
 
 
-class AgentParameterError(ValueError):
-    """A spawn area's agent parameters are invalid; the run does not start."""
+def create_agent_state(model_type: str, params: dict, global_params=None):
+    """Create the per-agent model state for the scenario's model type.
+
+    ``model_type`` is the internal model name; the JuPedSim class behind it
+    is chosen here. ``global_params`` carries the model's settings keys.
+    """
+    radius = params.get("radius", 0.2)
+
+    if model_type == "CollisionFreeSpeedModel":
+        csm_params = {
+            "radius": radius,
+            "desired_speed": params.get("v0", 1.2),
+            "time_gap": getattr(global_params, "csm_time_gap", 1.0),
+        }
+        csm_params.update(active_overrides(params, model_type))
+        return jps.CollisionFreeSpeedModelTordeux2016State(**csm_params)
+
+    elif model_type == "CollisionFreeSpeedModelV2":
+        v2_params = {
+            "radius": radius,
+            "desired_speed": params.get("v0", 1.2),
+            "time_gap": getattr(global_params, "time_gap", 1.0),
+        }
+        for field, (keys, default) in PER_AGENT_FIELDS[model_type].items():
+            if field != "time_gap":
+                v2_params[field] = _first_set(global_params, keys, default)
+        v2_params.update(active_overrides(params, model_type))
+        return jps.CollisionFreeSpeedModelState(**v2_params)
+
+    elif model_type == "CollisionFreeSpeedModelV3":
+        v3_params = {"radius": radius, "desired_speed": params.get("v0", 1.2)}
+        for field, default in _V3_AGENT_DEFAULTS.items():
+            v3_params[field] = getattr(global_params, f"v3_{field}", default)
+        v3_params.update(active_overrides(params, model_type))
+        return jps.MotivationCollisionFreeSpeedModelState(**v3_params)
+
+    elif model_type == "WarpDriverModel":
+        return jps.WarpDriverModelState(radius=radius, desired_speed=params.get("v0", 1.2))
+
+    elif model_type == "GeneralizedCentrifugalForceModel":
+        gcfm_params = {
+            "desired_speed": params.get("v0", 1.2),
+            "mass": getattr(global_params, "mass", 80.0) if global_params else 80.0,
+            "tau": getattr(global_params, "tau", 0.5) if global_params else 0.5,
+            "a_v": getattr(global_params, "a_v", 1.0) if global_params else 1.0,
+            "a_min": getattr(global_params, "a_min", 0.2) if global_params else 0.2,
+            "b_min": getattr(global_params, "b_min", 0.2) if global_params else 0.2,
+            "b_max": getattr(global_params, "b_max", 0.4) if global_params else 0.4,
+        }
+        gcfm_params.update(active_overrides(params, model_type))
+        return jps.GeneralizedCentrifugalForceModelState(**gcfm_params)
+
+    elif model_type == "SocialForceModel":
+        sfm_params = {"radius": radius}
+        sfm_params["desired_speed"] = params.get("v0", 0.8)
+        sfm_params["reaction_time"] = (
+            getattr(global_params, "relaxation_time", 0.5) if global_params else 0.5
+        )
+        sfm_params["agent_scale"] = (
+            getattr(global_params, "agent_strength", 2000) if global_params else 2000
+        )
+        sfm_params["force_distance"] = (
+            getattr(global_params, "agent_range", 0.08) if global_params else 0.08
+        )
+        sfm_params["mass"] = getattr(global_params, "mass", 80.0) if global_params else 80.0
+        sfm_params["obstacle_scale"] = (
+            getattr(global_params, "sfm_obstacle_scale", 2000) if global_params else 2000
+        )
+        sfm_params.update(active_overrides(params, model_type))
+        return jps.SocialForceModelState(**sfm_params)
+
+    elif model_type == "AnticipationVelocityModel":
+        avm_params = {"radius": radius, "desired_speed": params.get("v0", 1.2)}
+        for field, default in _AVM_AGENT_DEFAULTS.items():
+            avm_params[field] = getattr(global_params, f"avm_{field}", default)
+        # JuPedSim names win over the app's T / s0 spellings.
+        avm_params["anticipation_time"] = _first_set(global_params, ("anticipation_time", "T"), 1.0)
+        avm_params["reaction_time"] = _first_set(global_params, ("reaction_time", "s0"), 0.3)
+        avm_params.update(active_overrides(params, model_type))
+        return jps.AnticipationVelocityModelState(**avm_params)
+
+    else:
+        # Fallback to CollisionFreeSpeedModel
+        return jps.CollisionFreeSpeedModelTordeux2016State(
+            radius=radius, desired_speed=params.get("v0", 1.2)
+        )
 
 
 def _is_number(value) -> bool:
@@ -168,22 +258,6 @@ def _is_number(value) -> bool:
         and not isinstance(value, (bool, np.bool_))
         and math.isfinite(value)
     )
-
-
-def _area_label(key: str, entry: dict) -> str:
-    """Display name of a spawn area: its ``name``, else ``Start {N+1}``."""
-    name = entry.get("name")
-    if isinstance(name, str) and name.strip():
-        return name
-    suffix = str(key).rsplit("_", 1)[-1]
-    return f"Start {int(suffix) + 1}" if suffix.isdigit() else str(key)
-
-
-def _area_params(entry: dict) -> dict:
-    params = entry.get("parameters") or {}
-    if isinstance(params, str):
-        params = json.loads(params)
-    return params
 
 
 def precedence_warning(settings_key: str, field: str, labels: list[str]) -> str:
@@ -207,116 +281,7 @@ def _bound_problem(value, bound: Bound, lo: float | None) -> str | None:
     if not _is_number(value) or not math.isfinite(value):
         return f"needs a finite number, got {value!r}, for"
     too_low = lo is not None and (value <= lo if bound.lo_open else value < lo)
-    too_high = bound.hi is not None and (
-        value >= bound.hi if bound.hi_open else value > bound.hi
-    )
+    too_high = bound.hi is not None and (value >= bound.hi if bound.hi_open else value > bound.hi)
     if too_low or too_high:
         return f"value {value!r} is outside {_format_bound(bound, lo)} for"
     return None
-
-
-def _check_model_fields(model, fields, fail) -> None:
-    if not isinstance(fields, dict):
-        raise fail(f"{model} overrides must map field names to numbers")
-    for field, value in fields.items():
-        if field in _EXCLUDED_FIELDS:
-            raise fail(f'{model} cannot override "{field}"')
-        if not _is_number(value):
-            raise fail(f'{model} needs a number, got {value!r}, for "{field}"')
-
-
-def _check_map_shape(overrides, fail) -> None:
-    """Checks 1 and 2: a dict of dicts of numbers, without excluded fields."""
-    if not isinstance(overrides, dict):
-        raise fail(f"{OVERRIDES_KEY} must map model names to fields")
-    for model, fields in overrides.items():
-        _check_model_fields(model, fields, fail)
-
-
-def _check_known_fields(overrides: dict, model_type: str, fail) -> None:
-    """Check 3: the active model's overrides name only its per-agent fields."""
-    known = PER_AGENT_FIELDS.get(model_type, {})
-    for field in overrides.get(model_type) or {}:
-        if field not in known:
-            raise fail(f'{model_type} has no per-agent field "{field}"')
-
-
-def _lower_edge(agent, model_type: str, field: str, bound: Bound) -> float | None:
-    """Lower edge of ``field``; GCFM ``b_max`` uses the effective ``b_min``."""
-    if model_type != "GeneralizedCentrifugalForceModel" or field != "b_max":
-        return bound.lo
-    b_min = getattr(agent, "b_min", None)
-    return b_min if _is_number(b_min) else None
-
-
-def _inherited_setting(model_type: str, field: str, global_params) -> str:
-    """Settings key ``field`` inherits from: the first one set, else the first."""
-    keys = PER_AGENT_FIELDS[model_type][field][0]
-    is_set = (key for key in keys if getattr(global_params, key, None) is not None)
-    return next(is_set, keys[0])
-
-
-def _inherited_note(model_type, field, overridden, global_params, prefix="") -> str:
-    if field in overridden:
-        return ""
-    key = _inherited_setting(model_type, field, global_params)
-    return f' ({prefix}inherited from setting "{key}")'
-
-
-def _is_cross_field(model_type: str, field: str, value, lo, bound: Bound) -> bool:
-    """GCFM ``b_max`` fails against the effective ``b_min``, not its own bound."""
-    if lo is None or lo == bound.lo:
-        return False
-    return model_type == "GeneralizedCentrifugalForceModel" and value < lo
-
-
-def _failure_note(agent, model_type, field, overridden, global_params, bound) -> str:
-    """Name the inherited settings behind a failing field."""
-    note = _inherited_note(model_type, field, overridden, global_params)
-    value = getattr(agent, field)
-    lo = _lower_edge(agent, model_type, field, bound)
-    if _is_number(value) and _is_cross_field(model_type, field, value, lo, bound):
-        note += _inherited_note(model_type, "b_min", overridden, global_params, "b_min ")
-    return note
-
-
-def _check_effective_values(agent, model_type: str, fail, overridden, global_params) -> None:
-    """Check 4: every resolved per-agent field lies within its bounds."""
-    bounds = FIELD_BOUNDS.get(model_type, {})
-    for field in PER_AGENT_FIELDS.get(model_type, {}):
-        if not hasattr(agent, field):
-            continue
-        bound = bounds[field]
-        lo = _lower_edge(agent, model_type, field, bound)
-        problem = _bound_problem(getattr(agent, field), bound, lo)
-        if problem:
-            note = _failure_note(agent, model_type, field, overridden, global_params, bound)
-            raise fail(f'{model_type} {problem} "{field}"{note}')
-
-
-def _validate_area(key, entry: dict, model_type: str, global_params) -> None:
-    from .simulation_init import create_agent_state
-
-    def fail(problem):
-        label = _area_label(key, entry)
-        return AgentParameterError(f'spawn area {key} "{label}": {problem}')
-
-    params = _area_params(entry)
-    overrides = params.get(OVERRIDES_KEY)
-    if overrides is not None:
-        _check_map_shape(overrides, fail)
-        _check_known_fields(overrides, model_type, fail)
-    agent = create_agent_state(model_type, params, global_params)
-    overridden = active_overrides(params, model_type)
-    _check_effective_values(agent, model_type, fail, overridden, global_params)
-
-
-def validate_agent_parameters(data: dict, model_type: str, global_params) -> None:
-    """Reject invalid agent parameters of every spawn area before placement.
-
-    Covers explicit overrides and inherited settings alike, because each
-    per-agent field is resolved and its effective value is bounds-checked.
-    Raises :class:`AgentParameterError` naming the area, model and field.
-    """
-    for key, entry in (data.get("distributions") or {}).items():
-        _validate_area(key, entry, model_type, global_params)
