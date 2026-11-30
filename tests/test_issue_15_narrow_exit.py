@@ -1,14 +1,7 @@
 """Regression test for issue #15.
 
-Before the fix in `direct_steering_runtime.check_stage_reached`, the
-exit-arrival despawn required the agent's center to be inside the exit
-polygon. For a narrow exit (5 cm wide here), the routing's arrival
-waypoint can land just outside, so the agent stalls a few cm short and
-the simulation runs until `max_simulation_time`.
-
-The fix accepts body-intersection (disk of `agent_radius` overlapping the
-polygon) as "exit reached", which matches the natural reading of "the
-agent reached the exit".
+An agent must leave through a narrow exit (5 cm wide here) instead of
+stalling a few centimetres short of it until `max_simulation_time`.
 """
 
 from __future__ import annotations

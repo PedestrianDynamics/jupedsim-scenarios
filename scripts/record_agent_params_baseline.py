@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from test_agent_params_baseline import AREA_PARAMS, BASELINE_CASES, FIXTURE  # noqa: E402
 
-from jupedsim_scenarios.simulation_init import create_agent_state  # noqa: E402
+from jupedsim_scenarios.agent_parameters import create_agent_state  # noqa: E402
 
 
 def resolve(model_type: str, global_params: dict | None) -> dict:

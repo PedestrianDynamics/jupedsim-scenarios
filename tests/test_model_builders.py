@@ -3,7 +3,7 @@
 CollisionFreeSpeedModelV2 crashed with TypeError on every run: the builder
 passed strength/range_neighbor_repulsion, but the upstream V2 operational
 model takes no constructor args — those params are per-agent
-(CollisionFreeSpeedModelV2AgentParameters, populated in simulation_init).
+(CollisionFreeSpeedModelV2AgentParameters, populated in create_agent_state).
 Constructing each builder with defaults and with all known model-param
 keys pins the registry against upstream signature drift.
 """
@@ -17,8 +17,14 @@ pytest.importorskip("jupedsim")
 from format_helpers import bare_document
 
 from jupedsim_scenarios import Scenario, run_scenario
-from jupedsim_scenarios.engine_input import ENGINE_MODEL_NAMES, model_keys, to_engine_input
-from jupedsim_scenarios.model import _MODEL_BUILDERS, _build_model
+from jupedsim_scenarios.agent_parameters import create_agent_state
+from jupedsim_scenarios.model import (
+    _MODEL_BUILDERS,
+    ENGINE_MODEL_NAMES,
+    _build_model,
+    _translate_model,
+    model_keys,
+)
 
 # Every engine settings key the translation can write, for any model.
 _FULL_PARAMS = {
@@ -27,8 +33,7 @@ _FULL_PARAMS = {
 
 
 def _engine_params(scenario: Scenario) -> dict:
-    engine, _ = to_engine_input(scenario.raw)
-    return engine["config"]["simulation_settings"]["simulationParams"]
+    return _translate_model(scenario.raw)
 
 
 def _scenario(model_type: str) -> Scenario:
@@ -65,8 +70,6 @@ def test_v2_agent_time_gap_comes_from_model_params():
     # reached the agents.
     from types import SimpleNamespace
 
-    from jupedsim_scenarios.simulation_init import create_agent_state
-
     def time_gap(global_params):
         return create_agent_state(
             "CollisionFreeSpeedModelV2", {}, global_params
@@ -78,8 +81,6 @@ def test_v2_agent_time_gap_comes_from_model_params():
 
 
 def _agent(model_type, global_params):
-    from jupedsim_scenarios.simulation_init import create_agent_state
-
     return create_agent_state(model_type, {}, global_params)
 
 

@@ -10,10 +10,9 @@ import pytest
 pytest.importorskip("jupedsim")
 
 from jupedsim_scenarios import ScenarioRunner, load_scenario
-from jupedsim_scenarios import runner as runner_module
-from jupedsim_scenarios.population import GROUPS_KEY
-from jupedsim_scenarios.simulation_init import (
-    _sample_agent_values,
+from jupedsim_scenarios.population import (
+    GROUPS_KEY,
+    _sample_agent_values_with_profiles,
     sample_flow_arrival,
 )
 
@@ -48,7 +47,7 @@ def _stream(params, rng, n=20):
 def _legacy_stream(params, rng, n=20):
     out = []
     for _ in range(n):
-        r, v = _sample_agent_values(params, 1, rng)
+        r, v, _ = _sample_agent_values_with_profiles(params, 1, rng)
         out.append((float(r[0]), float(v[0])))
     return out
 
@@ -74,60 +73,6 @@ def test_flow_shares_hold_on_average():
     n = 10_000
     slow = sum(sample_flow_arrival(params, rng)[1] == 0.8 for _ in range(n))
     assert abs(slow / n - 0.70) < 4 * np.sqrt(0.21 / n)
-
-
-@pytest.mark.skip(reason="steering engine, removed with it")
-def test_blocked_spawn_keeps_arrival(monkeypatch):
-    params = {GROUPS_KEY: [_group(50, 0.8), _group(50, 1.6)]}
-    rng = np.random.RandomState(11)
-    calls = []
-    real = runner_module.sample_flow_arrival
-
-    def spy(p, r):
-        calls.append(1)
-        return real(p, r)
-
-    attempts = []
-
-    def fake_spawn(*, flow_params, **_):
-        attempts.append((flow_params["radius"], flow_params["v0"]))
-        return len(attempts) > 5
-
-    monkeypatch.setattr(runner_module, "sample_flow_arrival", spy)
-    monkeypatch.setattr(runner_module, "_try_spawn_one_flow_agent", fake_spawn)
-    spawning_info = {
-        "spawning_freqs_and_numbers": [(0.0, 1)],
-        "flow_distributions": [
-            {
-                "start_time": 0,
-                "end_time": 100,
-                "arrival_times": [0.0],
-                "arrival_strict": [False],
-                "params": params,
-            }
-        ],
-        "num_agents_per_source": [1],
-        "agent_counter_per_source": [0],
-    }
-    pending: dict = {}
-    for tick in range(6):
-        runner_module._spawn_flow_agents(
-            simulation=None,
-            current_time=float(tick),
-            seed=0,
-            spawning_info=spawning_info,
-            direct_steering_info={},
-            agent_wait_info=None,
-            agent_radii={},
-            flow_variant_rng=None,
-            flow_param_rngs={0: rng},
-            pending_flow_samples=pending,
-        )
-    assert len(calls) == 1
-    assert len(attempts) == 6 and len(set(attempts)) == 1
-    expected = np.random.RandomState(11)
-    sample_flow_arrival(params, expected)
-    assert rng.random_sample() == expected.random_sample()
 
 
 def test_flow_mix_reaches_runner_end_to_end():

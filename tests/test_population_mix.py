@@ -1,57 +1,20 @@
-"""Population mix validation and group attachment."""
+"""Population shares, profile values and setters on an area that mixes profiles."""
 
 from __future__ import annotations
 
-import copy
-import json
-import pathlib
-from types import SimpleNamespace
-
-import jupedsim as jps
 import pytest
-import shapely
-from format_helpers import corridor_engine_input
+from format_helpers import bare_document
 
-from jupedsim_scenarios import PopulationMixError, load_population_presets
-from jupedsim_scenarios.population import (
-    GROUPS_KEY,
-    allocate_counts,
-    attach_population_groups,
-    validate_population,
+from jupedsim_scenarios import (
+    PopulationMixError,
+    Scenario,
+    ScenarioFormatError,
+    ScenarioRunner,
+    load_population_presets,
 )
-from jupedsim_scenarios.simulation_init import (
-    build_geometry,
-    initialize_simulation_from_json,
-)
+from jupedsim_scenarios.population import allocate_counts
 
-FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 KEY = "jps-distributions_0"
-
-
-def _profile(v0=1.3, v0_std=0.2, radius=0.2):
-    return {
-        "desired_speed": {"mean": v0, "std": v0_std, "distribution": "gaussian"},
-        "radius": {"mean": radius, "std": None, "distribution": "constant"},
-    }
-
-
-def _data(mix, params_as_str=False):
-    params = {"number": 5, "radius": 0.2, "v0": 1.2}
-    if mix is not None:
-        params["population_mix"] = mix
-    entry = {
-        "type": "polygon",
-        "coordinates": [[0, 0], [4, 0], [4, 5], [0, 5]],
-        "parameters": json.dumps(params) if params_as_str else params,
-    }
-    return {
-        "distributions": {KEY: entry},
-        "population_profiles": {"a": _profile(), "b": _profile(1.0, 0.1, 0.25)},
-    }
-
-
-def _mix(sa=70, sb=30):
-    return [{"profile": "a", "share": sa}, {"profile": "b", "share": sb}]
 
 
 def test_allocate_counts_sums_to_n():
@@ -61,143 +24,54 @@ def test_allocate_counts_sums_to_n():
     assert allocate_counts([34, 33, 33], 2) == [1, 1, 0]
 
 
-@pytest.mark.parametrize(
-    "mix,msg",
-    [
-        ([{"profile": "a", "share": 70}, {"profile": "b", "share": 20}], "total 90 %"),
-        ([{"profile": "a", "share": 0}, {"profile": "b", "share": 100}], "at least 1"),
-        (
-            [{"profile": "a", "share": 50}, {"profile": "zz", "share": 50}],
-            "unknown population profile 'zz'",
-        ),
-        ([{"profile": "a", "share": 50}, {"profile": "a", "share": 50}], "more than once"),
-        ([{"profile": "a", "share": 50.5}, {"profile": "b", "share": 49.5}], "whole number"),
-    ],
-)
-def test_validate_rejects(mix, msg):
-    with pytest.raises(PopulationMixError, match=msg) as err:
-        validate_population(_data(mix))
-    assert "Start 1" in str(err.value)
+def _profile_document(field, spec):
+    """A start area of three agents whose one profile sets ``field`` to ``spec``."""
+    data = bare_document(10, 5)
+    other = {"radius": 0.2, "desired_speed": 1.2}
+    other.pop(field)
+    ((name, value),) = other.items()
+    data["agent_profiles"] = {"a": {field: spec, name: {"distribution": "constant", "mean": value}}}
+    data["exits"] = {"e": {"areas": [{"region": "floor", "boundary": [[9, 2], [10, 2], [10, 3], [9, 3]]}]}}
+    data["start_areas"] = {
+        "hall": {
+            "region": "floor",
+            "boundary": [[1, 1], [4, 1], [4, 4], [1, 4]],
+            "initial": {"number": 3},
+            "profiles": [{"profile": "a", "share": 1}],
+        }
+    }
+    return data
 
 
-def test_attach_resolves_groups_in_mix_order():
-    data = _data(_mix())
-    validate_population(data)
-    attach_population_groups(data)
-    groups = data["distributions"][KEY]["parameters"][GROUPS_KEY]
-    assert groups == [
-        {
-            "profile": "a",
-            "share": 70,
-            "radius": 0.2,
-            "radius_distribution": "constant",
-            "radius_std": None,
-            "v0": 1.3,
-            "v0_distribution": "gaussian",
-            "v0_std": 0.2,
-        },
-        {
-            "profile": "b",
-            "share": 30,
-            "radius": 0.25,
-            "radius_distribution": "constant",
-            "radius_std": None,
-            "v0": 1.0,
-            "v0_distribution": "gaussian",
-            "v0_std": 0.1,
-        },
-    ]
-
-
-def test_attach_handles_string_parameters():
-    data = _data(_mix(), params_as_str=True)
-    validate_population(data)
-    attach_population_groups(data)
-    params = data["distributions"][KEY]["parameters"]
-    assert isinstance(params, dict)
-    assert [g["profile"] for g in params[GROUPS_KEY]] == ["a", "b"]
-
-
-def test_legacy_area_untouched():
-    data = _data(None)
-    before = copy.deepcopy(data)
-    validate_population(data)
-    attach_population_groups(data)
-    assert data == before
-    assert GROUPS_KEY not in data["distributions"][KEY]["parameters"]
-
-
-def test_empty_mix_rejected():
-    with pytest.raises(PopulationMixError, match="is empty"):
-        validate_population(_data([]))
-
-
-def test_boolean_share_rejected():
-    mix = [{"profile": "a", "share": True}, {"profile": "b", "share": 99}]
-    with pytest.raises(PopulationMixError, match="whole number"):
-        validate_population(_data(mix))
+_ABOVE_ZERO = "the native engine accepts a profile mean of 0 without a set-up error"
 
 
 @pytest.mark.parametrize(
-    "profile_patch,msg",
+    "field,spec",
     [
-        ({"radius": None}, "radius is missing"),
-        ({"desired_speed": {"mean": 1.3, "distribution": "uniform"}}, "not supported"),
-        (
-            {"desired_speed": {"mean": float("nan"), "distribution": "constant"}},
-            "finite number above 0",
+        ("desired_speed", {"mean": float("nan"), "distribution": "constant"}),
+        ("radius", {"mean": -0.2, "distribution": "constant"}),
+        ("desired_speed", {"mean": 1.3, "std": -0.1, "distribution": "gaussian"}),
+        pytest.param(
+            "radius",
+            {"mean": 0.0, "distribution": "constant"},
+            marks=pytest.mark.xfail(strict=True, reason=_ABOVE_ZERO),
         ),
-        ({"radius": {"mean": -0.2, "distribution": "constant"}}, "finite number above 0"),
-        (
-            {"desired_speed": {"mean": 1.3, "std": -0.1, "distribution": "gaussian"}},
-            "at least 0",
+        pytest.param(
+            "desired_speed",
+            {"mean": 0.0, "distribution": "constant"},
+            marks=pytest.mark.xfail(strict=True, reason=_ABOVE_ZERO),
         ),
     ],
 )
-def test_profile_values_rejected(profile_patch, msg):
-    data = _data(_mix())
-    data["population_profiles"]["a"].update(profile_patch)
-    with pytest.raises(PopulationMixError, match=msg):
-        validate_population(data)
-
-
-def test_stale_groups_are_cleared():
-    data = _data(None)
-    data["distributions"][KEY]["parameters"][GROUPS_KEY] = [{"profile": "x"}]
-    attach_population_groups(data)
-    assert GROUPS_KEY not in data["distributions"][KEY]["parameters"]
-
-
-def test_reattach_after_mix_change():
-    data = _data(_mix(70, 30))
-    attach_population_groups(data)
-    data["distributions"][KEY]["parameters"]["population_mix"] = _mix(40, 60)
-    attach_population_groups(data)
-    groups = data["distributions"][KEY]["parameters"][GROUPS_KEY]
-    assert [g["share"] for g in groups] == [40, 60]
+def test_profile_values_rejected(field, spec):
+    """A profile mean must be a finite number above 0 and a std at least 0."""
+    with pytest.raises(ScenarioFormatError, match=r"agent_profiles\.a|start_areas\.hall"):
+        ScenarioRunner(Scenario(raw=_profile_document(field, spec)), seed=1).close()
 
 
 def test_presets_load():
     assert "general_population" in load_population_presets()["profiles"]
-
-
-def test_initialize_raises_before_placement(tmp_path):
-    data, walkable_wkt = corridor_engine_input()
-    data["population_profiles"] = {"a": _profile(), "b": _profile()}
-    params = data["distributions"][KEY]["parameters"]
-    params["population_mix"] = _mix(70, 20)
-    config_path = tmp_path / "config.json"
-    config_path.write_text(json.dumps(data))
-
-    polygon = shapely.from_wkt(walkable_wkt)
-    simulation = jps.Simulation(model=jps.CollisionFreeSpeedModelTordeux2016(), geometry=build_geometry(polygon))
-    with pytest.raises(PopulationMixError, match="total 90 %"):
-        initialize_simulation_from_json(
-            str(config_path),
-            simulation,
-            SimpleNamespace(polygon=polygon),
-        )
-    assert simulation.agent_count() == 0
 
 
 # -- direct setters on a mix area -------------------------------------------

@@ -2,15 +2,13 @@
 
 A start area's profile that sets a per-agent model field overrides
 ``model.agent_defaults`` for that area; changing the default warns once,
-naming those areas. Per-area overrides themselves run only on the engine
-input until plan B (``to_engine_input`` rejects per-profile model fields).
+naming those areas.
 """
 
 from __future__ import annotations
 
 import copy
 import logging
-import pathlib
 from types import SimpleNamespace
 
 import numpy as np
@@ -18,20 +16,16 @@ import pytest
 
 pytest.importorskip("jupedsim")
 
-import jupedsim as jps
-from format_helpers import read_valid, run_engine
+from format_helpers import read_valid
 
 from jupedsim_scenarios import (
     AgentParameterError,
     Scenario,
-    load_scenario,
     run_sweep,
     run_sweep_from_factory,
 )
 from jupedsim_scenarios.agent_parameters import validate_agent_parameters
-from jupedsim_scenarios.engine_input import to_engine_input
 
-FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 V2 = "CollisionFreeSpeedModelV2"
 KEY = "agent_parameter_overrides"
 WARNING_TEXT = (
@@ -83,26 +77,6 @@ def test_numpy_integers_validate_and_numpy_bool_is_rejected():
     }
     with pytest.raises(AgentParameterError, match='"time_gap"'):
         validate_agent_parameters(data, V2, settings)
-
-
-@pytest.mark.skip(reason="steering engine, removed with it")
-def test_invalid_override_fails_before_placement(monkeypatch):
-    scenario = load_scenario(str(FIXTURES / "corridor_simple.json"))
-    engine, wkt = to_engine_input(scenario.raw)
-    engine["config"]["simulation_settings"]["simulationParams"]["model_type"] = V2
-    for dist in engine["distributions"].values():
-        dist["parameters"][KEY] = {V2: {"time_gap": 50.0}}
-    calls = []
-    original = jps.Simulation.add_agent
-
-    def spy(self, *args, **kwargs):
-        calls.append(args)
-        return original(self, *args, **kwargs)
-
-    monkeypatch.setattr(jps.Simulation, "add_agent", spy)
-    with pytest.raises(AgentParameterError, match='"time_gap"'):
-        run_engine(engine, wkt)
-    assert calls == []
 
 
 def test_overriding_areas_names_profiles_that_set_the_field():

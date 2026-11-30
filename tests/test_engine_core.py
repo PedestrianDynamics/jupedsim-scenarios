@@ -229,3 +229,57 @@ def test_one_region_table_has_z_region_and_run_local_ids():
     assert list(table.columns) == ["frame", "id", "x", "y", "z", "region"]
     assert set(table["region"]) == {"floor"}
     assert sorted(table["id"].unique()) == [1, 2, 3]
+
+
+def _corridor_without_routes(start_areas, exits):
+    data = bare_document(20, 5, max_time=120)
+    data["exits"] = {
+        name: {"areas": [{"region": "floor", "boundary": boundary}]}
+        for name, boundary in exits.items()
+    }
+    data["start_areas"] = {
+        name: {"region": "floor", "boundary": boundary, "initial": {"number": 6}}
+        for name, boundary in start_areas.items()
+    }
+    return data
+
+
+def _holding_waypoints(desk, gate):
+    """A waypoint that makes agents wait and one that limits their throughput."""
+    return {
+        "desk": {
+            "areas": [{"region": "floor", "boundary": desk}],
+            "waiting_time": {"distribution": "constant", "mean": 3.0},
+        },
+        "gate": {"areas": [{"region": "floor", "boundary": gate}], "max_throughput": 0.5},
+    }
+
+
+def test_a_waypoint_no_route_names_does_not_change_the_run():
+    data = _corridor_without_routes({"hall": _rect(1, 1, 5, 4)}, {"main": _rect(19, 1, 20, 4)})
+    plain, plain_table = _run(data, seed=4)
+    data["waypoints"] = _holding_waypoints(_rect(9, 0, 11, 5), _rect(14, 0, 15, 5))
+    with_desk, desk_table = _run(data, seed=4)
+
+    assert plain.success and with_desk.success
+    assert with_desk.evacuation_time == plain.evacuation_time
+    assert desk_table.equals(plain_table)
+
+
+def test_agents_without_a_route_use_the_exit_on_their_side_past_a_waypoint():
+    data = _corridor_without_routes(
+        {"west_hall": _rect(3, 1, 6, 4), "east_hall": _rect(14, 1, 17, 4)},
+        {"west": _rect(0, 0, 2, 5), "east": _rect(18, 0, 20, 5)},
+    )
+    data["waypoints"] = _holding_waypoints(_rect(9, 2, 11, 3), _rect(7, 0, 8, 5))
+
+    result, table = _run(data, seed=4)
+
+    assert result.success and result.agents_evacuated == 12
+    first = table.sort_values("frame").groupby("id").head(1).set_index("id")
+    last = table.sort_values("frame").groupby("id").tail(1).set_index("id")
+    west = first.index[first["x"] < 10]
+    east = first.index[first["x"] > 10]
+    assert len(west) == len(east) == 6
+    assert (last.loc[west, "x"] < 3).all()
+    assert (last.loc[east, "x"] > 17).all()

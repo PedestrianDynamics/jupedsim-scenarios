@@ -11,8 +11,9 @@ import pytest
 from shapely import wkt as shapely_wkt
 from shapely.geometry import Polygon
 
-from jupedsim_scenarios.engine_input import to_engine_input
-from jupedsim_scenarios.format_v3 import ScenarioFormatError, validate
+from jupedsim_scenarios import Scenario, ScenarioRunner
+from jupedsim_scenarios.format_v3 import validate
+from jupedsim_scenarios.population import _complete_profile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "tests" / "golden"
@@ -34,8 +35,6 @@ convert = script.convert
 
 
 OLD_INPUTS = sorted(path.name for path in LEGACY.iterdir())
-# Old inputs whose v3 document to_engine_input rejects as needing plan B.
-PLAN_B_INPUTS: set[str] = set()
 
 
 def read_old(name: str) -> tuple[dict, str]:
@@ -182,28 +181,22 @@ def test_spawn_dependent_exit_choice_is_noted_as_approximate():
 
 
 @pytest.mark.parametrize("name", OLD_INPUTS)
-def test_converted_files_validate(name):
+def test_converted_files_validate_and_set_up(name):
     old, wkt = script.read_old_file(LEGACY / name)
     v3, notes = convert(old, wkt)
     validate(v3)
     json.dumps(v3)
-    try:
-        to_engine_input(v3)
-    except ScenarioFormatError as exc:
-        assert "not supported yet" in str(exc), str(exc)
-        assert name in PLAN_B_INPUTS, f"{name} is not supported yet: {exc}"
-    else:
-        assert name not in PLAN_B_INPUTS
+    ScenarioRunner(Scenario(raw=v3), seed=1).close()
 
 
 # --- what the old file says survives the translation ------------------------
 
 
 def _engine_profile(v3, area_id="jps-distributions_0"):
-    engine, _ = to_engine_input(v3)
-    mix = engine["distributions"][area_id]["parameters"]["population_mix"]
-    assert [item["share"] for item in mix] == [100]
-    return engine["population_profiles"][mix[0]["profile"]]
+    """The one profile the agents of a start area are drawn from, gaps filled."""
+    (item,) = v3["start_areas"][area_id]["profiles"]
+    name = item["profile"]
+    return _complete_profile(name, v3["agent_profiles"][name], v3["model"])
 
 
 def test_area_radius_and_speed_reach_the_engine():
@@ -237,8 +230,9 @@ def test_walkable_area_round_trips_exactly():
     old, wkt = read_old("journeys")
     walkables = [(old, wkt), (old_scenario(), WALKABLE_WITH_HOLE)]
     for old, wkt in walkables:
-        _, translated = to_engine_input(convert(old, wkt)[0])
-        assert shapely_wkt.loads(translated).equals_exact(shapely_wkt.loads(wkt), 0)
+        (region,) = convert(old, wkt)[0]["geometry"]["regions"]
+        translated = Polygon(region["boundary"], region["holes"])
+        assert translated.equals_exact(shapely_wkt.loads(wkt), 0)
 
 
 def test_values_left_to_the_loader_are_written_and_noted():
@@ -352,16 +346,19 @@ def test_fallback_file_without_waits_keeps_no_routes():
     assert "routes" not in start_area(v3)
 
 
-def test_area_overrides_go_to_the_profile_and_are_not_supported_yet():
+def test_area_overrides_go_to_the_profile_and_reach_the_agents():
     old = old_scenario(
         {"agent_parameter_overrides": {"CollisionFreeSpeedModel": {"time_gap": 2.0}}}
     )
     v3, notes = convert(old, WALKABLE)
     profile = v3["agent_profiles"][start_area(v3)["profiles"][0]["profile"]]
     assert profile["time_gap"] == {"distribution": "constant", "mean": 2.0}
-    assert any("not supported yet" in note for note in notes)
-    with pytest.raises(ScenarioFormatError, match="per-profile model fields are not supported yet"):
-        to_engine_input(v3)
+    assert any("per-area model parameters (time_gap)" in note for note in notes)
+    runner = ScenarioRunner(Scenario(raw=v3), seed=1)
+    try:
+        assert {agent.state.time_gap for agent in runner.agents()} == {2.0}
+    finally:
+        runner.close()
 
 
 def test_non_canonical_ids_are_noted():

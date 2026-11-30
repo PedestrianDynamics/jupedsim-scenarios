@@ -12,8 +12,7 @@ import pytest
 
 pytest.importorskip("jupedsim")
 
-from jupedsim_scenarios.agent_parameters import PER_AGENT_FIELDS
-from jupedsim_scenarios.simulation_init import create_agent_state
+from jupedsim_scenarios.agent_parameters import PER_AGENT_FIELDS, create_agent_state
 
 CASES = [
     pytest.param(model, field, fallback, id=f"{model}-{field}")
