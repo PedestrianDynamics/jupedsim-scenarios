@@ -186,7 +186,9 @@ def test_converted_files_validate_and_set_up(name):
     v3, notes = convert(old, wkt)
     validate(v3)
     json.dumps(v3)
-    ScenarioRunner(Scenario(raw=v3), seed=1).close()
+    with ScenarioRunner(Scenario(raw=v3), seed=1) as runner:
+        result = runner.result()
+    result.cleanup()
 
 
 # --- what the old file says survives the translation ------------------------
@@ -354,11 +356,11 @@ def test_area_overrides_go_to_the_profile_and_reach_the_agents():
     profile = v3["agent_profiles"][start_area(v3)["profiles"][0]["profile"]]
     assert profile["time_gap"] == {"distribution": "constant", "mean": 2.0}
     assert any("per-area model parameters (time_gap)" in note for note in notes)
-    runner = ScenarioRunner(Scenario(raw=v3), seed=1)
-    try:
-        assert {agent.state.time_gap for agent in runner.agents()} == {2.0}
-    finally:
-        runner.close()
+    with ScenarioRunner(Scenario(raw=v3), seed=1) as runner:
+        time_gaps = {agent.state.time_gap for agent in runner.agents()}
+        result = runner.result()
+    result.cleanup()
+    assert time_gaps == {2.0}
 
 
 def test_non_canonical_ids_are_noted():

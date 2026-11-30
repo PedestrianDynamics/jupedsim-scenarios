@@ -67,6 +67,24 @@ earlier format are no longer loaded.
   `percentage`, `use_flow_spawning`, `flow_start_time`, `flow_end_time`
   and `agent_parameter_overrides`. They raise `TypeError`; use
   `set_initial_count`, `set_arrivals` or agent profiles.
+- The engine that steered agents to points, with its modules
+  `jupedsim_scenarios.simulation_init`, `jupedsim_scenarios.engine_input`
+  and `jupedsim_scenarios.direct_steering_runtime`. With them go
+  `initialize_simulation_from_json`, `to_engine_input`, `engine_ids`,
+  `dry_run_static_placement`, `uses_complete_config`,
+  `fallback_placement_index`, `build_agent_path_state`,
+  `add_steered_agent`, `arrival_times`, the aliases
+  `random_point_in_polygon`, `find_nearest_exit`, `sample_agent_values`
+  and `clip_exit_to_walkable`,
+  the per-agent maps `spawning_info["agent_profiles"]` and
+  `spawning_info["agent_journeys"]`, and `validate_population` and
+  `attach_population_groups` of `jupedsim_scenarios.population`. A
+  caller of `initialize_simulation_from_json`, such as the web
+  application of this project, stays on an earlier release until it
+  runs scenarios with `run_scenario`. `sample_flow_arrival` and
+  `sample_flow_arrival_with_profile` stay importable from
+  `jupedsim_scenarios`; `create_agent_state` is now in
+  `jupedsim_scenarios.agent_parameters`.
 
 ### Changed
 

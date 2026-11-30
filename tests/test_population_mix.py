@@ -25,13 +25,21 @@ def test_allocate_counts_sums_to_n():
 
 
 def _profile_document(field, spec):
-    """A start area of three agents whose one profile sets ``field`` to ``spec``."""
+    """A start area of three agents whose one profile sets ``field`` to ``spec``.
+
+    With ``spec`` None the profile leaves ``field`` out and there is no agent
+    default for it.
+    """
     data = bare_document(10, 5)
     other = {"radius": 0.2, "desired_speed": 1.2}
     other.pop(field)
     ((name, value),) = other.items()
-    data["agent_profiles"] = {"a": {field: spec, name: {"distribution": "constant", "mean": value}}}
-    data["exits"] = {"e": {"areas": [{"region": "floor", "boundary": [[9, 2], [10, 2], [10, 3], [9, 3]]}]}}
+    profile = {name: {"distribution": "constant", "mean": value}}
+    if spec is not None:
+        profile[field] = spec
+    data["agent_profiles"] = {"a": profile}
+    exit_area = {"region": "floor", "boundary": [[9, 2], [10, 2], [10, 3], [9, 3]]}
+    data["exits"] = {"e": {"areas": [exit_area]}}
     data["start_areas"] = {
         "hall": {
             "region": "floor",
@@ -43,31 +51,41 @@ def _profile_document(field, spec):
     return data
 
 
-_ABOVE_ZERO = "the native engine accepts a profile mean of 0 without a set-up error"
+def _set_up(data) -> None:
+    with ScenarioRunner(Scenario(raw=data), seed=1) as runner:
+        result = runner.result()
+    result.cleanup()
+
+
+_RADIUS_ZERO = "a radius mean of 0 fails at set-up with a bare OverflowError"
+_SPEED_ZERO = "a desired-speed mean of 0 sets up and runs"
 
 
 @pytest.mark.parametrize(
     "field,spec",
     [
+        ("radius", None),
+        ("desired_speed", {"mean": 1.3, "distribution": "uniform"}),
         ("desired_speed", {"mean": float("nan"), "distribution": "constant"}),
         ("radius", {"mean": -0.2, "distribution": "constant"}),
         ("desired_speed", {"mean": 1.3, "std": -0.1, "distribution": "gaussian"}),
         pytest.param(
             "radius",
             {"mean": 0.0, "distribution": "constant"},
-            marks=pytest.mark.xfail(strict=True, reason=_ABOVE_ZERO),
+            marks=pytest.mark.xfail(strict=True, reason=_RADIUS_ZERO),
         ),
         pytest.param(
             "desired_speed",
             {"mean": 0.0, "distribution": "constant"},
-            marks=pytest.mark.xfail(strict=True, reason=_ABOVE_ZERO),
+            marks=pytest.mark.xfail(strict=True, reason=_SPEED_ZERO),
         ),
     ],
 )
 def test_profile_values_rejected(field, spec):
-    """A profile mean must be a finite number above 0 and a std at least 0."""
+    """A profile has radius and desired speed, each constant or gaussian with
+    a finite mean above 0 and a std of at least 0; else the set-up fails."""
     with pytest.raises(ScenarioFormatError, match=r"agent_profiles\.a|start_areas\.hall"):
-        ScenarioRunner(Scenario(raw=_profile_document(field, spec)), seed=1).close()
+        _set_up(_profile_document(field, spec))
 
 
 def test_presets_load():

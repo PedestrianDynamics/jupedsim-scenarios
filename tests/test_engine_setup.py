@@ -34,24 +34,19 @@ def corridor(**overrides):
     return data
 
 
-def set_up(data) -> ScenarioRunner:
-    """A runner whose set-up placed the initial agents; close it after use."""
-    return ScenarioRunner(Scenario(raw=data), seed=1)
+def initial_agents(data):
+    """``(radius, desired speed)`` of every agent the set-up placed."""
+    with ScenarioRunner(Scenario(raw=data), seed=1) as runner:
+        agents = [(agent.state.radius, agent.state.desired_speed) for agent in runner.agents()]
+        result = runner.result()
+    result.cleanup()
+    return agents
 
 
 def set_up_error(data) -> ScenarioFormatError:
     with pytest.raises(ScenarioFormatError) as excinfo:
-        set_up(data).close()
+        initial_agents(data)
     return excinfo.value
-
-
-def initial_agents(data):
-    """``(radius, desired speed)`` of every agent the set-up placed."""
-    runner = set_up(data)
-    try:
-        return [(agent.state.radius, agent.state.desired_speed) for agent in runner.agents()]
-    finally:
-        runner.close()
 
 
 # --- start areas -----------------------------------------------------------
@@ -81,7 +76,9 @@ def test_initial_and_arrivals_both_reach_the_run():
 def test_too_many_agents_name_the_start_area():
     data = read_valid("waiting_corridor")
     data["start_areas"]["hall"]["initial"] = {"number": 500}
-    with pytest.raises(Exception, match=r"start_areas\.hall: only \d+ of 500 agents could be placed"):
+    with pytest.raises(
+        Exception, match=r"start_areas\.hall: only \d+ of 500 agents could be placed"
+    ):
         run_scenario(Scenario(raw=data), seed=1)
 
 
@@ -146,7 +143,10 @@ def test_profile_gap_without_default_is_rejected():
 def test_profile_distribution_keys_the_engine_would_ignore_are_rejected(key):
     data = radius_only_corridor(desired_speed=1.1)
     data["agent_profiles"]["p"]["radius"] = {
-        "distribution": "gaussian", "mean": 0.2, "std": 0.02, key: 0.1
+        "distribution": "gaussian",
+        "mean": 0.2,
+        "std": 0.02,
+        key: 0.1,
     }
     error = set_up_error(data)
     assert "unknown key" in str(error)
@@ -155,10 +155,14 @@ def test_profile_distribution_keys_the_engine_would_ignore_are_rejected(key):
 
 def _two_profiles(shares):
     profiles = {
-        "slow": {"radius": {"distribution": "constant", "mean": 0.2},
-                 "desired_speed": {"distribution": "constant", "mean": 0.9}},
-        "fast": {"radius": {"distribution": "constant", "mean": 0.25},
-                 "desired_speed": {"distribution": "gaussian", "mean": 1.5, "std": 0.2}},
+        "slow": {
+            "radius": {"distribution": "constant", "mean": 0.2},
+            "desired_speed": {"distribution": "constant", "mean": 0.9},
+        },
+        "fast": {
+            "radius": {"distribution": "constant", "mean": 0.25},
+            "desired_speed": {"distribution": "gaussian", "mean": 1.5, "std": 0.2},
+        },
     }
     data = corridor(agent_profiles=profiles)
     data["start_areas"]["hall"]["profiles"] = [

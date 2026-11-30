@@ -33,11 +33,19 @@ from shapely.ops import unary_union
 
 from jupedsim_scenarios.agent_parameters import OVERRIDES_KEY, PER_AGENT_FIELDS
 from jupedsim_scenarios.population import GROUPS_KEY, resolve_groups
-from jupedsim_scenarios.premovement import _PRESETS
 
 # --- how the engine of the old format read its input -------------------------
 # Copied from the library's steering engine, which ran the old format, so
 # values are read here as that engine read them.
+
+# Pre-movement parameters of a file that leaves them out (Cluster 1,
+# Business; RiMEA speedy evacuation for uniform).
+_PRESETS: dict[str, tuple[float, float]] = {
+    "gamma": (1.291, 103.901),
+    "lognormal": (4.586, 0.967),
+    "weibull": (139.285, 1.195),
+    "uniform": (0.0, 60.0),
+}
 
 # v3 model name -> model name of the old format.
 ENGINE_MODEL_NAMES = {
