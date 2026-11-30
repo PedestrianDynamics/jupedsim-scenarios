@@ -1,26 +1,23 @@
-"""``validate_agent_parameters`` checks per-area agent parameter overrides.
+"""``validate_agent_parameters`` checks the per-agent model fields of a v3 document.
 
 The bounds below are copied from the spec's "Per-field bounds" table
-(JuPedSim v1.4.2 ``CheckModelConstraint`` plus library bounds) rather than
-read from ``FIELD_BOUNDS``, so a wrong entry in the library table fails here.
+(JuPedSim ``CheckModelConstraint`` plus library bounds) rather than read
+from ``FIELD_BOUNDS``, so a wrong entry in the library table fails here.
 """
 
 from __future__ import annotations
 
-import json
 import math
-from types import SimpleNamespace
 
+import numpy as np
 import pytest
+from format_helpers import read_invalid, read_valid
 
-pytest.importorskip("jupedsim")
+from jupedsim_scenarios import ScenarioFormatError, validate_agent_parameters
 
-from jupedsim_scenarios import AgentParameterError
-from jupedsim_scenarios.agent_parameters import validate_agent_parameters
-
-V1 = "CollisionFreeSpeedModel"
-V2 = "CollisionFreeSpeedModelV2"
-V3 = "CollisionFreeSpeedModelV3"
+TORDEUX = "CollisionFreeSpeedModelTordeux2016"
+CSM = "CollisionFreeSpeedModel"
+MOTIVATION = "MotivationCollisionFreeSpeedModel"
 AVM = "AnticipationVelocityModel"
 GCFM = "GeneralizedCentrifugalForceModel"
 SFM = "SocialForceModel"
@@ -28,21 +25,21 @@ INF = math.inf
 
 # (model, field, lo, lo_open, hi, hi_open); None = unbounded on that side.
 SPEC_BOUNDS = [
-    (V1, "time_gap", 0.1, False, 10, False),
-    (V2, "time_gap", 0.1, False, 10, False),
-    (V2, "strength_neighbor_repulsion", 0, False, None, False),
-    (V2, "strength_geometry_repulsion", 0, False, None, False),
-    (V2, "range_neighbor_repulsion", 0, True, None, False),
-    (V2, "range_geometry_repulsion", 0, True, None, False),
-    (V3, "time_gap", 0.1, False, 10, False),
-    (V3, "strength_neighbor_repulsion", 0, False, None, False),
-    (V3, "strength_geometry_repulsion", 0, False, None, False),
-    (V3, "range_neighbor_repulsion", 0.01, False, None, False),
-    (V3, "range_geometry_repulsion", 0.01, False, None, False),
-    (V3, "range_x_scale", 0.01, False, None, False),
-    (V3, "range_y_scale", 0.01, False, None, False),
-    (V3, "theta_max_upper_bound", 0, False, math.pi, False),
-    (V3, "agent_buffer", 0, False, 100, False),
+    (TORDEUX, "time_gap", 0.1, False, 10, False),
+    (CSM, "time_gap", 0.1, False, 10, False),
+    (CSM, "strength_neighbor_repulsion", 0, False, None, False),
+    (CSM, "strength_geometry_repulsion", 0, False, None, False),
+    (CSM, "range_neighbor_repulsion", 0, True, None, False),
+    (CSM, "range_geometry_repulsion", 0, True, None, False),
+    (MOTIVATION, "time_gap", 0.1, False, 10, False),
+    (MOTIVATION, "strength_neighbor_repulsion", 0, False, None, False),
+    (MOTIVATION, "strength_geometry_repulsion", 0, False, None, False),
+    (MOTIVATION, "range_neighbor_repulsion", 0.01, False, None, False),
+    (MOTIVATION, "range_geometry_repulsion", 0.01, False, None, False),
+    (MOTIVATION, "range_x_scale", 0.01, False, None, False),
+    (MOTIVATION, "range_y_scale", 0.01, False, None, False),
+    (MOTIVATION, "theta_max_upper_bound", 0, False, math.pi, False),
+    (MOTIVATION, "agent_buffer", 0, False, 100, False),
     (AVM, "time_gap", 0, True, 10, False),
     (AVM, "strength_neighbor_repulsion", 0, False, 20, False),
     (AVM, "range_neighbor_repulsion", 0, True, 5, False),
@@ -54,8 +51,7 @@ SPEC_BOUNDS = [
     (GCFM, "a_v", 0, False, 10, False),
     (GCFM, "a_min", 0.1, False, 1, False),
     (GCFM, "b_min", 0.1, False, 1, False),
-    # b_max lower edge is the effective b_min (0.2 inherited by default).
-    (GCFM, "b_max", 0.2, False, 2, False),
+    (GCFM, "b_max", None, False, 2, False),
     (SFM, "mass", 0, True, None, False),
     (SFM, "reaction_time", 0, True, None, False),
     (SFM, "agent_scale", 0, False, None, False),
@@ -76,163 +72,92 @@ def _edge_cases():
             yield pytest.param(model, field, inside, outside, id=f"{model}-{field}-hi")
 
 
-def _data(overrides, key="jps-distributions_0", name=None):
-    entry = {
-        "type": "polygon",
-        "coordinates": [[0, 0], [4, 0], [4, 5], [0, 5]],
-        "parameters": {"number": 5, "radius": 0.2, "v0": 1.2},
-    }
-    if overrides is not None:
-        entry["parameters"]["agent_parameter_overrides"] = overrides
-    if name is not None:
-        entry["name"] = name
-    return {"distributions": {key: entry}}
+def _document(model: str, defaults: dict | None = None, profile: dict | None = None) -> dict:
+    """The waiting corridor with ``model``, its agent defaults and one profile."""
+    data = read_valid("waiting_corridor")
+    data["model"] = {"type": model, "agent_defaults": {"radius": 0.2, **(defaults or {})}}
+    if profile is not None:
+        fields = {name: {"distribution": "constant", "mean": v} for name, v in profile.items()}
+        data["agent_profiles"] = {"p": fields}
+        data["start_areas"]["hall"]["profiles"] = [{"profile": "p", "share": 1}]
+    return data
 
 
-def _area_map(model, field, value):
-    fields = {field: value}
-    # b_min's upper edge would trip the cross-field rule against the
-    # inherited b_max of 0.4.
-    if model == GCFM and field == "b_min":
-        fields["b_max"] = 2
-    return {model: fields}
+def _rejected(data: dict) -> ScenarioFormatError:
+    with pytest.raises(ScenarioFormatError) as excinfo:
+        validate_agent_parameters(data)
+    return excinfo.value
 
 
 @pytest.mark.parametrize(("model", "field", "inside", "outside"), _edge_cases())
-def test_bounds_edges(model, field, inside, outside):
-    validate_agent_parameters(_data(_area_map(model, field, inside)), model, None)
-    with pytest.raises(AgentParameterError, match=f'"{field}"'):
-        validate_agent_parameters(_data(_area_map(model, field, outside)), model, None)
+def test_bounds_edges_of_agent_defaults(model, field, inside, outside):
+    validate_agent_parameters(_document(model, {field: inside}))
+    error = _rejected(_document(model, {field: outside}))
+    assert error.path == f"model.agent_defaults.{field}"
+    assert "is outside" in str(error) and f"{field} of {model}" in str(error)
 
 
-@pytest.mark.parametrize("value", [True, math.nan, math.inf, -math.inf])
+@pytest.mark.parametrize(("model", "field", "inside", "outside"), _edge_cases())
+def test_bounds_edges_of_a_profile_mean(model, field, inside, outside):
+    validate_agent_parameters(_document(model, profile={field: inside}))
+    error = _rejected(_document(model, profile={field: outside}))
+    assert error.path == f"agent_profiles.p.{field}"
+    assert f"{field} of {model}" in str(error)
+
+
+def test_time_gap_far_outside_is_rejected():
+    error = _rejected(_document(CSM, {"time_gap": 99}))
+    assert (
+        str(error)
+        == "model.agent_defaults.time_gap: value 99 is outside [0.1, 10] for time_gap of CollisionFreeSpeedModel"
+    )
+
+
+@pytest.mark.parametrize("value", [True, np.bool_(True), math.nan, math.inf, -math.inf])
 def test_rejects_bool_nan_inf(value):
-    data = _data({V2: {"strength_neighbor_repulsion": value}})
-    with pytest.raises(AgentParameterError, match='"strength_neighbor_repulsion"'):
-        validate_agent_parameters(data, V2, None)
+    error = _rejected(_document(CSM, {"strength_neighbor_repulsion": value}))
+    assert str(error) == "model.agent_defaults.strength_neighbor_repulsion: must be a number"
 
 
-def test_unknown_field_names_area():
-    overrides = {V2: {"strenght_neighbor_repulsion": 1}}
-    data = _data(overrides, key="jps-distributions_2", name="Fast group")
-    with pytest.raises(AgentParameterError) as exc_info:
-        validate_agent_parameters(data, V2, None)
-    msg = str(exc_info.value)
-    for part in ("jps-distributions_2", '"Fast group"', V2, '"strenght_neighbor_repulsion"'):
-        assert part in msg, msg
-
-    unnamed = _data(overrides, key="jps-distributions_2")
-    with pytest.raises(AgentParameterError, match='"Start 3"'):
-        validate_agent_parameters(unnamed, V2, None)
+def test_numpy_float_is_accepted():
+    validate_agent_parameters(_document(CSM, {"time_gap": np.float64(2.0)}))
 
 
-def test_model_wide_field_rejected():
-    data = _data({V1: {"strength_neighbor_repulsion": 2.0}})
-    with pytest.raises(AgentParameterError, match='"strength_neighbor_repulsion"'):
-        validate_agent_parameters(data, V1, None)
+def test_unknown_field_is_named():
+    error = _rejected(_document(CSM, profile={"strenght_neighbor_repulsion": 1}))
+    assert str(error) == (
+        "agent_profiles.p.strenght_neighbor_repulsion: is not a per-agent field of "
+        "CollisionFreeSpeedModel"
+    )
+    error = _rejected(_document(GCFM, {"b_maxx": 1.0}))
+    assert (
+        str(error)
+        == "model.agent_defaults.b_maxx: not a parameter of GeneralizedCentrifugalForceModel"
+    )
 
 
-def test_unknown_gcfm_field_rejected_before_resolving():
-    data = _data({GCFM: {"b_maxx": 1.0}})
-    with pytest.raises(AgentParameterError, match='"b_maxx"'):
-        validate_agent_parameters(data, GCFM, None)
+def test_model_level_field_is_rejected_per_agent():
+    error = _rejected(_document(TORDEUX, profile={"strength_neighbor_repulsion": 2.0}))
+    assert error.path == "agent_profiles.p.strength_neighbor_repulsion"
+    assert "model-level parameter" in str(error)
+    error = _rejected(_document(TORDEUX, {"strength_neighbor_repulsion": 2.0}))
+    assert error.path == "model.agent_defaults.strength_neighbor_repulsion"
+    assert "belongs under model.parameters" in str(error)
 
 
 @pytest.mark.parametrize("field", ["radius", "desired_speed"])
-@pytest.mark.parametrize("model", [V2, SFM])
-def test_radius_in_map_rejected(model, field):
-    data = _data({model: {field: 0.3}})
-    with pytest.raises(AgentParameterError, match=f'"{field}"'):
-        validate_agent_parameters(data, V2, None)
+def test_radius_and_speed_must_be_above_zero(field):
+    error = _rejected(_document(CSM, {field: 0.0}))
+    assert str(error) == f"model.agent_defaults.{field}: must be positive"
+    error = _rejected(_document(CSM, profile={field: 0.0}))
+    assert str(error) == f"agent_profiles.p.{field}.mean: must be positive"
 
 
-def test_non_mapping_rejected():
-    with pytest.raises(AgentParameterError):
-        validate_agent_parameters(_data({V2: 1.0}), V2, None)
-    with pytest.raises(AgentParameterError):
-        validate_agent_parameters(_data([1.0]), V2, None)
+def test_document_without_per_agent_fields_is_valid():
+    validate_agent_parameters(read_valid("waiting_corridor"))
 
 
-def test_inactive_model_value_must_be_number():
-    data = _data({SFM: {"mass": "heavy"}})
-    with pytest.raises(AgentParameterError, match='"mass"'):
-        validate_agent_parameters(data, V2, None)
-
-
-def test_inactive_model_not_bounds_checked():
-    validate_agent_parameters(_data({SFM: {"mass": 0}}), V2, None)
-
-
-def test_no_overrides_is_valid():
-    validate_agent_parameters(_data(None), V2, None)
-    validate_agent_parameters({"distributions": {}}, V2, None)
-    validate_agent_parameters({}, V2, None)
-
-
-def test_string_encoded_parameters_are_decoded():
-    data = _data({V2: {"time_gap": 20}})
-    entry = data["distributions"]["jps-distributions_0"]
-    entry["parameters"] = json.dumps(entry["parameters"])
-    with pytest.raises(AgentParameterError, match='"time_gap"'):
-        validate_agent_parameters(data, V2, None)
-
-
-def test_invalid_inherited_default_fails_every_area():
-    settings = SimpleNamespace(time_gap=20)
-    with pytest.raises(AgentParameterError, match='"time_gap"'):
-        validate_agent_parameters(_data(None), V2, settings)
-
-
-def test_gcfm_cross_field_uses_effective_b_min():
-    settings = SimpleNamespace(b_min=0.4)
-    data = _data({GCFM: {"b_max": 0.3}})
-    with pytest.raises(AgentParameterError, match='"b_max"'):
-        validate_agent_parameters(data, GCFM, settings)
-
-
-def test_inherited_invalid_value_names_setting():
-    settings = SimpleNamespace(relaxation_time=0)
-    with pytest.raises(AgentParameterError) as exc_info:
-        validate_agent_parameters(_data(None), SFM, settings)
-    assert 'inherited from setting "relaxation_time"' in str(exc_info.value)
-
-
-def test_overridden_invalid_value_has_no_inherited_note():
-    data = _data({SFM: {"reaction_time": 0}})
-    with pytest.raises(AgentParameterError) as exc_info:
-        validate_agent_parameters(data, SFM, SimpleNamespace())
-    assert "inherited" not in str(exc_info.value)
-
-
-def test_inherited_note_uses_first_present_settings_key():
-    settings = SimpleNamespace(s0=0)
-    with pytest.raises(AgentParameterError) as exc_info:
-        validate_agent_parameters(_data(None), AVM, settings)
-    assert 'inherited from setting "s0"' in str(exc_info.value)
-
-
-def test_gcfm_cross_field_names_inherited_b_min():
-    settings = SimpleNamespace(b_min=0.4)
-    data = _data({GCFM: {"b_max": 0.3}})
-    with pytest.raises(AgentParameterError) as exc_info:
-        validate_agent_parameters(data, GCFM, settings)
-    msg = str(exc_info.value)
-    assert 'inherited from setting "b_min"' in msg, msg
-    assert 'inherited from setting "b_max"' not in msg, msg
-
-
-def test_gcfm_cross_field_names_inherited_b_max():
-    settings = SimpleNamespace(b_max=0.3)
-    data = _data({GCFM: {"b_min": 0.4}})
-    with pytest.raises(AgentParameterError) as exc_info:
-        validate_agent_parameters(data, GCFM, settings)
-    msg = str(exc_info.value)
-    assert 'inherited from setting "b_max"' in msg, msg
-    assert 'inherited from setting "b_min"' not in msg, msg
-
-
-def test_inherited_note_skips_settings_key_left_at_none():
-    settings = SimpleNamespace(reaction_time=None, s0=0)
-    with pytest.raises(AgentParameterError) as exc_info:
-        validate_agent_parameters(_data(None), AVM, settings)
-    assert 'inherited from setting "s0"' in str(exc_info.value)
+def test_old_format_gets_the_loading_error():
+    error = _rejected(read_invalid("old_format"))
+    assert error.path == "format_version"
+    assert "old scenario format" in str(error)

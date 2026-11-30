@@ -170,11 +170,12 @@ the area used so far (0.2 m, 1.2 m/s) is added there.
 Other per-agent model fields (for example ``time_gap``) apply to all
 agents through ``model.agent_defaults``; set them with
 :py:meth:`~jupedsim_scenarios.Scenario.set_model_params`. A profile may
-hold such a field in the file, but the library rejects it when the
-scenario runs: per-area model fields do not run yet. Initial placement
-and arrivals resolve the same values. A setting outside the field's
-bounds raises :py:class:`~jupedsim_scenarios.AgentParameterError` before
-any agent is placed.
+set such a field for the agents it describes. Initial placement and
+arrivals resolve the same values. A setting outside the field's bounds
+raises :py:class:`~jupedsim_scenarios.ScenarioFormatError` with its path
+before any agent is placed;
+:py:func:`~jupedsim_scenarios.validate_agent_parameters` makes the same
+check without running.
 
 Where each object lives
 =======================

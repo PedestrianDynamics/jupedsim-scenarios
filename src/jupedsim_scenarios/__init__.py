@@ -6,7 +6,7 @@ into a load → mutate → run → analyse flow that matches what
 scientists building and sweeping scenarios actually want.
 """
 
-from .agent_parameters import AgentParameterError, validate_agent_parameters
+from .agents import validate_agent_parameters
 from .capacity import PRACTICAL_PACKING_FACTOR, max_agents_for_start_area
 from .format_v3 import ScenarioFormatError, validate
 from .local import run_local
@@ -35,7 +35,6 @@ def scale_agents(scenario: Scenario, factor: float, *, mode: str = "count") -> N
 
 
 __all__ = [
-    "AgentParameterError",
     "PRACTICAL_PACKING_FACTOR",
     "PopulationMixError",
     "CapacityError",

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import copy
 import logging
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -19,12 +18,10 @@ pytest.importorskip("jupedsim")
 from format_helpers import read_valid
 
 from jupedsim_scenarios import (
-    AgentParameterError,
     Scenario,
     run_sweep,
     run_sweep_from_factory,
 )
-from jupedsim_scenarios.agent_parameters import validate_agent_parameters
 
 V2 = "CollisionFreeSpeedModelV2"
 KEY = "agent_parameter_overrides"
@@ -57,26 +54,6 @@ def _precedence_records(caplog):
         if r.name == "jupedsim_scenarios" and r.levelno == logging.WARNING
         and "changes the default of" in r.getMessage()
     ]
-
-
-def test_numpy_integers_validate_and_numpy_bool_is_rejected():
-    data = {
-        "distributions": {
-            "jps-distributions_0": {
-                "parameters": {KEY: {V2: {"time_gap": np.int64(2)}}},
-            }
-        }
-    }
-    settings = SimpleNamespace(time_gap=np.int64(3), strength_neighbor_repulsion=2.6,
-                               range_neighbor_repulsion=0.1)
-    validate_agent_parameters(data, V2, settings)
-    data["distributions"]["jps-distributions_0"]["parameters"][KEY] = {}
-    validate_agent_parameters(data, V2, settings)
-    data["distributions"]["jps-distributions_0"]["parameters"][KEY] = {
-        V2: {"time_gap": np.bool_(True)}
-    }
-    with pytest.raises(AgentParameterError, match='"time_gap"'):
-        validate_agent_parameters(data, V2, settings)
 
 
 def test_overriding_areas_names_profiles_that_set_the_field():

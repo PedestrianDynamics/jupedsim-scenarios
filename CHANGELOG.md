@@ -91,8 +91,17 @@ earlier format are no longer loaded.
   `sample_flow_arrival_with_profile` stay importable from
   `jupedsim_scenarios`; `create_agent_state` is now in
   `jupedsim_scenarios.agent_parameters`.
+- `AgentParameterError`. Agent parameters outside their range raise
+  `ScenarioFormatError` with the path of the field.
 
 ### Changed
+
+- `validate_agent_parameters(document)` checks a v3 document: every
+  field of `model.agent_defaults` and of each profile must belong to the
+  model and lie in its range, as at the set-up of a run, and it raises
+  `ScenarioFormatError` with the path. It no longer takes `model_type`
+  and the settings, and a document of the old format raises the error
+  loading gives.
 
 - Scenarios run on JuPedSim's own targets and routes. Agents are routed
   to the area of their next target by JuPedSim's floor field instead of

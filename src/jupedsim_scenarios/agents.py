@@ -34,9 +34,9 @@ from .agent_parameters import (
     _bound_problem,
     create_agent_state,
 )
-from .format_v3 import ScenarioFormatError
+from .format_v3 import ScenarioFormatError, validate
 from .geometry import BuiltGeometry, area_of
-from .model import ENGINE_MODEL_NAMES, model_section
+from .model import ENGINE_MODEL_NAMES, _translate_model, model_section
 from .placement import _distribute_positions_by_number, _distribute_positions_until_filled
 from .population import (
     GROUPS_KEY,
@@ -97,6 +97,19 @@ def check_agent_fields(data: dict) -> None:
     for name, profile in data.get("agent_profiles", {}).items():
         for field, dist in profile.items():
             _check_profile_field(f"agent_profiles.{name}.{field}", model_type, field, dist)
+
+
+def validate_agent_parameters(data: dict) -> None:
+    """Check a v3 document's per-agent model fields as the set-up of a run does.
+
+    The document is validated first, so a file of the old format raises the
+    error loading gives. Each field of ``model.agent_defaults`` and of every
+    profile must belong to the model and, as a constant or a mean, lie in the
+    range the model accepts. Raises :class:`ScenarioFormatError` with the path.
+    """
+    validate(data)
+    check_agent_fields(data)
+    _translate_model(data)
 
 
 def _sampling_params(data: dict, area_id: str, area: dict) -> dict:
