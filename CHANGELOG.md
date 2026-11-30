@@ -82,11 +82,10 @@ scenario and seed give other results than before; see "Changed".
   next target by JuPedSim's floor field instead of being steered to a
   point of it. `docs/dev/2026-11-29-engine-comparison.md` compares both
   ways of routing on JuPedSim 2.0 over the scenarios of the repository:
-  apart from the faster-is-slower example (+12.0 % in mean evacuation
-  time on four seeds, +6.4 % on twenty; +7.2 % on four seeds since thin
-  exit areas are widened) every scenario differs by less than 10 %.
-  Those scenarios have one exit each and no throughput limit or closed
-  route. Measured after the comparison, a 500-agent room with a 4 m exit
+  every scenario differs by less than 10 % in mean evacuation time; the
+  largest difference is the faster-is-slower example, +7.2 % on four
+  seeds and +5.4 % on twenty. Those scenarios have one exit each and no
+  throughput limit or closed route. A 500-agent room with a 4 m exit
   area set directly into its wall evacuates in 65 s against 92 s, about
   30 % faster (9.3 against 6.2 agents/s). Agents leave along the whole
   exposed edge of such an area; we have not isolated how much of the
@@ -111,8 +110,8 @@ scenario and seed give other results than before; see "Changed".
   through on a schedule of one every `1 / max_throughput` seconds,
   shared across the target's areas, so the limit is met on average, also
   with a large `dt` or an interval shorter than `dt`; a gate that stood
-  idle saves up no releases. At an exit the agent is removed where it stands when
-  it is let through, so in a playback it can disappear just before the
+  idle saves up no releases. At an exit the agent is removed where it
+  stands when it is let through, so in a playback it can disappear just before the
   exit area (0.28 m in the one case we measured).
 - A zone multiplies each agent's own desired speed; where zones
   overlap, the factor furthest from 1 applies. Pre-movement holds an

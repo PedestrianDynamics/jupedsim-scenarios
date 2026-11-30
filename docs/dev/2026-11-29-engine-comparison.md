@@ -298,4 +298,8 @@ native means on the four seeds of the tables changed at that commit:
 the old engine's 38.66 s (on seeds 42–61 41.50 s to 41.11 s, +5.4 %
 against 38.99 s); `waiting-stage-corridor` (0.5 m) 20.93 s to 20.42 s,
 −2.4 % against 20.92 s; `issue_15_narrow_exit` (0.05 m, radius 0.08 m)
-20.09 s to 19.28 s, −3.6 % against 19.99 s.
+20.09 s to 19.28 s, −3.6 % against 19.99 s. The faster-is-slower figures
+were run again at `4b26331` with the same results (seeds 42–45 41.92,
+40.60, 41.86, 41.32 s; seeds 42–61 mean 41.11 s). Among the example
+scenarios outside the tables, both exits of `Rimea-10` (0.4 m and 0.2 m
+deep) are widened as well; its results were not compared.

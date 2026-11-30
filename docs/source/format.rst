@@ -746,18 +746,17 @@ target, and the agents follow routes to the targets' areas. The same
 scenario and seed therefore give other trajectories and other times than
 before. ``docs/dev/2026-11-29-engine-comparison.md`` in the repository
 compares the two ways of routing, both on JuPedSim 2.0, on the scenarios
-of the repository with four seeds each: apart from the faster-is-slower
-example (+12.0 % in mean evacuation time on four seeds, +6.4 % on
-twenty; +7.2 % on four seeds since thin exit areas are widened, see
-``exits``), every scenario differs by less than 10 %. Each of those
-scenarios has one exit, no throughput limit and no closed route, so the
-comparison does not show how exit choice by travel time, the queue at a
-throughput limit or closed routes change results.
+of the repository with four seeds each: every scenario differs by less
+than 10 % in mean evacuation time; the largest difference is the
+faster-is-slower example, +7.2 % on four seeds and +5.4 % on twenty.
+Each of those scenarios has one exit, no throughput limit and no closed
+route, so the comparison does not show how exit choice by travel time,
+the queue at a throughput limit or closed routes change results.
 
-One larger difference was measured after the comparison: a 500-agent
-room with a 4 m exit area set directly into its wall evacuates in 65 s,
-against 92 s before, about 30 % faster (9.3 agents/s, 2.3 per metre of
-exit width, against 6.2 agents/s). An exit area in the wall of an open
+One difference is larger: a 500-agent room with a 4 m exit area set
+directly into its wall evacuates in 65 s, against 92 s before, about
+30 % faster (9.3 agents/s, 2.3 per metre of exit width, against 6.2
+agents/s). An exit area in the wall of an open
 room lets agents leave along its whole exposed edge; we have not
 isolated how much of the difference comes from that. When the flow
 through an opening matters, model the door as a gap in the wall with the
