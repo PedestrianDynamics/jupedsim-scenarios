@@ -41,4 +41,4 @@ def test_schema_rejects(name):
 
 
 def test_schema_id():
-    assert load_schema()["$id"] == "https://www.jupedsim.org/schemas/scenario/v3.json"
+    assert load_schema()["$id"] == "https://scenarios.jupedsim.org/schemas/scenario/v3.json"

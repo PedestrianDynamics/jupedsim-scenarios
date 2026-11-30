@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-The library now runs on JuPedSim 2.0 and no longer on JuPedSim 1.4. This
-prepares moving it into JuPedSim. The core installs with `jupedsim`,
-`shapely`, `numpy` and `joblib` only.
+The library now runs on JuPedSim 2.0 and no longer on JuPedSim 1.4. It
+stays a separate package built on JuPedSim. The core installs with
+`jupedsim`, `shapely`, `numpy` and `joblib` only.
 
 Scenarios are now files of the scenario format version 3, one
 `scenario.json` described in `docs/source/format.rst`. Files of the
@@ -29,7 +29,7 @@ scenario and seed give other results than before; see "Changed".
   profiles, routes, and an `editor` object the library ignores and
   keeps. The reference page is `docs/source/format.rst`.
 - A JSON Schema for the format, `jupedsim_scenarios/schema/scenario-v3.json`,
-  with the `$id` `https://www.jupedsim.org/schemas/scenario/v3.json`.
+  with the `$id` `https://scenarios.jupedsim.org/schemas/scenario/v3.json`.
 - `validate(document)` checks a document in Python and raises
   `ScenarioFormatError` with the path of the first entry that breaks a
   rule, for example `start_areas.office.initial.number`.

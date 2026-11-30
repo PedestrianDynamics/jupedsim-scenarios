@@ -865,8 +865,10 @@ Schema
 ======
 
 The format has a JSON Schema (draft 2020-12) with the ``$id``
-``https://www.jupedsim.org/schemas/scenario/v3.json``. It ships with the
-package as ``jupedsim_scenarios/schema/scenario-v3.json``:
+``https://scenarios.jupedsim.org/schemas/scenario/v3.json``, the
+address where this documentation publishes it. It ships with the
+package as
+``jupedsim_scenarios/schema/scenario-v3.json``:
 
 .. code-block:: python
 

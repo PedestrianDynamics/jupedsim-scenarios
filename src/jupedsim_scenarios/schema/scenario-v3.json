@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://www.jupedsim.org/schemas/scenario/v3.json",
+  "$id": "https://scenarios.jupedsim.org/schemas/scenario/v3.json",
   "title": "JuPedSim scenario, format version 3",
   "type": "object",
   "additionalProperties": false,

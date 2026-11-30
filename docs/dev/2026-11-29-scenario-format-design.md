@@ -2,6 +2,8 @@
 
 Status: approved for implementation planning, 2026-11-29.
 
+Decided 2026-11-30: stays a separate package; schema id moved.
+
 Lines marked **(decided)** were settled in discussion. Lines marked
 **(proposal)** are the author's call and open to correction.
 
@@ -12,7 +14,7 @@ whatever the loader in this library happens to read: no schema, no
 reference page, 1.4 vocabulary, editor state mixed in, and one flat
 walkable polygon.
 
-Once the scenarios module lives inside JuPedSim, JuPedSim reads this file
+The library, a separate package built on JuPedSim, reads this file
 and has to stand behind it. JuPedSim 2.0 geometry is no longer flat: it
 consists of regions at different heights joined by connectors, and every
 position is a location (a point plus its region). The current format
@@ -24,7 +26,7 @@ cannot describe that.
 2. They simulate in the app, or download the scenario and run it with
    JuPedSim, typically as a parameter sweep.
 
-So the file is written by the app and read by JuPedSim. Nobody is
+So the file is written by the app and read by the library. Nobody is
 expected to write it by hand. Changes for a sweep go through the Python
 API.
 
@@ -94,7 +96,7 @@ duplicate keys into JuPedSim. Rejected for the same reason.
 
 One JSON file, `scenario.json`, that runs on its own **(decided)**. The
 separate `geometry.wkt` goes away **(decided)**. A zip may carry the
-same file plus editor assets such as a background image; JuPedSim reads
+same file plus editor assets such as a background image; the library reads
 only the JSON **(decided)**.
 
 Conventions **(proposal)**: all keys in snake_case; lengths in metres,
@@ -346,7 +348,7 @@ Each is one optional key, absent when unused **(proposal)**. The paired
 
 ### Editor state
 
-- One top-level `editor` object **(decided)**. JuPedSim ignores it and
+- One top-level `editor` object **(decided)**. The library ignores it and
   preserves it on save. The app may put anything there: UI state,
   colours, display names, circle definitions, original import source.
 
@@ -354,12 +356,11 @@ Each is one optional key, absent when unused **(proposal)**. The paired
 
 The format has a schema **(decided)**.
 
-- A JSON Schema file ships with JuPedSim and is the written contract.
-  Its `$id` is `https://www.jupedsim.org/schemas/scenario/v3.json`
-  **(decided)**. The JuPedSim maintainers own the schema in the
-  repository; the website build publishes the same file that ships in
-  the package and keeps v3 available when v4 appears. The Python module
-  can move without changing the format.
+- A JSON Schema file ships with the package and is the written contract.
+  Its `$id` is `https://scenarios.jupedsim.org/schemas/scenario/v3.json`
+  **(decided 2026-11-30)**. The schema lives in this repository; the
+  documentation build publishes the same file that ships in the package
+  at that address and keeps v3 available when v4 appears.
 - The loader validates in Python and reports errors by path
   (`start_areas.office.initial.number: must be positive`). It does not
   depend on a JSON Schema library at run time **(proposal)**.
