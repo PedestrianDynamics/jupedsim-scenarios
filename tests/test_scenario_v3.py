@@ -319,6 +319,13 @@ def test_summary_names_start_areas_and_routes(corridor_v3):
     assert "Start areas:   1" in text
 
 
+def test_summary_names_the_scenario_by_the_path_it_was_loaded_from(monkeypatch):
+    monkeypatch.chdir(FORMAT_DIR)
+    scenario = load_scenario(pathlib.Path("valid") / "waiting_corridor.json")
+
+    assert scenario.summary().splitlines()[0] == "Scenario: valid/waiting_corridor.json"
+
+
 def test_errors_name_the_v3_id():
     pytest.importorskip("jupedsim")
     data = read_valid("waiting_corridor")

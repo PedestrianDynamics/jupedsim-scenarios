@@ -1548,7 +1548,7 @@ def load_scenario(path: str | os.PathLike) -> Scenario:
         text = resolved.read_text(encoding="utf-8")
     data = json.loads(text)
     validate(data)
-    return Scenario(raw=data, source_path=str(resolved))
+    return Scenario(raw=data, source_path=os.fspath(path))
 
 
 def _only_json(names: list[str], where: pathlib.Path) -> str:

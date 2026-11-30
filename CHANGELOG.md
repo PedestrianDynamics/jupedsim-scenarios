@@ -169,7 +169,8 @@ scenario and seed give other results than before; see "Changed".
   without a value for the neighbor repulsion uses the library default
   (2.6) instead of the JuPedSim 1.4 default (8.0).
 - `load_scenario` reads a `scenario.json` file, a directory holding one,
-  or a ZIP archive holding one, and validates it. `save_scenario`
+  or a ZIP archive holding one, and validates it; `source_path`, shown
+  by `summary()`, keeps the path as it was given. `save_scenario`
   validates the scenario and writes `scenario.json`: a path ending in
   `.json` is that file, a `.zip` path gets a ZIP holding it, any other
   path is a directory that receives it. The document's key order and its
