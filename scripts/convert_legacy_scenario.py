@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import pathlib
 import re
 import sys
@@ -31,24 +32,377 @@ from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 from jupedsim_scenarios.agent_parameters import OVERRIDES_KEY, PER_AGENT_FIELDS
-from jupedsim_scenarios.engine_input import _MODEL_LEVEL_KEYS, ENGINE_MODEL_NAMES, engine_ids
 from jupedsim_scenarios.population import GROUPS_KEY, resolve_groups
 from jupedsim_scenarios.premovement import _PRESETS
-from jupedsim_scenarios.simulation_init import (
-    _checkpoint_carries_behavior,
-    _estimate_max_capacity,
-    _fallback_spawn_area,
-    _find_nearest_exit,
-    _flow_windows,
-    _get_distribution_mode_and_count,
-    _get_distribution_percentage,
-    _get_max_agent_radius,
-    _normalize_bool,
-    _normalize_checkpoint_mode,
-    _normalize_speed_factor,
-    _speed_param,
-    uses_complete_config,
-)
+
+# --- how the engine of the old format read its input -------------------------
+# Copied from the library's steering engine, which ran the old format, so
+# values are read here as that engine read them.
+
+# v3 model name -> model name of the old format.
+ENGINE_MODEL_NAMES = {
+    "CollisionFreeSpeedModelTordeux2016": "CollisionFreeSpeedModel",
+    "CollisionFreeSpeedModel": "CollisionFreeSpeedModelV2",
+    "MotivationCollisionFreeSpeedModel": "CollisionFreeSpeedModelV3",
+    "GeneralizedCentrifugalForceModel": "GeneralizedCentrifugalForceModel",
+    "SocialForceModel": "SocialForceModel",
+    "AnticipationVelocityModel": "AnticipationVelocityModel",
+    "WarpDriverModel": "WarpDriverModel",
+}
+
+
+def _prefixed(prefix: str, names: tuple[str, ...]) -> dict[str, str]:
+    return {name: f"{prefix}{name}" for name in names}
+
+
+# Model-level parameters (not per agent): v3 name -> settings key.
+_MODEL_LEVEL_KEYS: dict[str, dict[str, str]] = {
+    "CollisionFreeSpeedModel": {
+        "strength_neighbor_repulsion": "strength_neighbor_repulsion",
+        "range_neighbor_repulsion": "range_neighbor_repulsion",
+    },
+    "GeneralizedCentrifugalForceModel": _prefixed(
+        "gcfm_",
+        (
+            "strength_neighbor_repulsion",
+            "strength_geometry_repulsion",
+            "max_neighbor_interaction_distance",
+            "max_geometry_interaction_distance",
+            "max_neighbor_repulsion_force",
+            "max_geometry_repulsion_force",
+        ),
+    ),
+    "SocialForceModel": _prefixed("sfm_", ("body_force", "friction")),
+    "WarpDriverModel": _prefixed(
+        "wd_",
+        (
+            "time_horizon",
+            "step_size",
+            "sigma",
+            "time_uncertainty",
+            "velocity_uncertainty_x",
+            "velocity_uncertainty_y",
+        ),
+    ),
+}
+
+
+# Engine id prefix per section; the engine routes by these prefixes.
+_ID_PREFIXES = {
+    "start_areas": "jps-distributions_",
+    "exits": "jps-exits_",
+    "waypoints": "jps-checkpoints_",
+    "zones": "jps-zones_",
+    "routes": "jps-journeys_",
+    "profiles": "profile_",
+}
+
+
+def engine_ids(data: dict) -> dict[tuple[str, str], str]:
+    """Map ``(section, v3 id)`` to the engine id, numbered per section in document order.
+
+    Sections: ``start_areas``, ``exits``, ``waypoints`` (only those a route
+    names), ``zones``, ``routes`` and ``profiles``. Keying by section lets a
+    start area and a zone share a v3 id.
+    """
+    used = _waypoints_in_routes(data)
+    sections = {
+        "start_areas": list(data["start_areas"]),
+        "exits": list(data.get("exits", {})),
+        "waypoints": [name for name in data.get("waypoints", {}) if name in used],
+        "zones": list(data.get("zones", {})),
+        "routes": list(data.get("routes", {})),
+        "profiles": list(data.get("agent_profiles", {})),
+    }
+    return {
+        (section, name): f"{_ID_PREFIXES[section]}{n}"
+        for section, names in sections.items()
+        for n, name in enumerate(names)
+    }
+
+
+def _waypoints_in_routes(data: dict) -> set[str]:
+    named = {target for route in data.get("routes", {}).values() for target in route["targets"]}
+    return named & set(data.get("waypoints", {}))
+
+
+def _checkpoint_carries_behavior(info: dict[str, Any]) -> bool:
+    """Whether a checkpoint does anything beyond being a point in space.
+
+    A checkpoint carries behavior when it makes agents wait, changes their
+    speed, or throttles them. Throttling with a non-positive `max_throughput`
+    is a no-op at runtime (see the guard in the runner's throttle step), so it
+    does not count — but an *omitted* rate is not: the runtime reads
+    `max_throughput` with a default of 1.0 and throttles. This function uses
+    the same default, so the predicate agrees with what the runtime will do.
+
+    Takes an entry of the stage-config map the runtime is handed, so the
+    values tested here are the normalized ones that actually apply.
+
+    The fallback (no `journeys_v2`) path chains only behavior-carrying
+    checkpoints; see `_build_fallback_checkpoint_chain`.
+    """
+    if float(info.get("waiting_time", 0.0) or 0.0) > 0.0:
+        return True
+    if abs(_normalize_speed_factor(info.get("speed_factor", 1.0)) - 1.0) > 1e-9:
+        return True
+    return bool(info.get("enable_throughput_throttling", False)) and (
+        float(info.get("max_throughput", 1.0) or 0.0) > 0.0
+    )
+
+
+def _estimate_max_capacity(polygon, max_radius):
+    """Estimate how many agents fit in a polygon using packing approximation."""
+    # Why: floor avoids div-by-near-zero blowing up the capacity estimate
+    # when a caller passes radius=0 or a tiny test value.
+    effective_radius = max(max_radius, 0.1)
+    theoretical = polygon.area / (math.pi * effective_radius * effective_radius)
+    # Why: 0.5 approximates random circle packing density; hexagonal packing
+    # tops out at ~0.91 but jps.distribute_* lays out agents stochastically,
+    # so theoretical / 2 is a conservative upper bound used to reject
+    # over-packed scenarios early with a clear error instead of failing
+    # inside the placement call.
+    return max(1, math.floor(theoretical * 0.5))
+
+
+def _fallback_spawn_area(dist_area, walkable_polygon, obstacles_union):
+    """Spawn area used by the fallback path: minus obstacles, clipped to walkable."""
+    clean_dist_area = dist_area
+    if obstacles_union and not obstacles_union.is_empty:
+        clean_dist_area = dist_area.difference(obstacles_union)
+    return shapely.intersection(clean_dist_area, walkable_polygon)
+
+
+def _find_nearest_exit(
+    position: tuple,
+    stage_map: dict | None = None,
+    exits: list | None = None,
+    exit_geometries: dict | None = None,
+):
+    """Find the key of the nearest exit to the given position."""
+
+    point = Point(position)
+    min_distance = float("inf")
+    nearest_stage_id = None
+
+    if exit_geometries:
+        for stage_id, exit_geom in exit_geometries.items():
+            distance = point.distance(exit_geom)
+            if distance < min_distance:
+                min_distance = distance
+                nearest_stage_id = stage_id
+        if nearest_stage_id is not None:
+            return nearest_stage_id
+
+    if stage_map and exits:
+        preferred_stage_ids = [
+            stage_id
+            for stage_key, stage_id in stage_map.items()
+            if isinstance(stage_key, str) and stage_key.startswith("jps-exits_")
+        ]
+        if not preferred_stage_ids:
+            preferred_stage_ids = [
+                stage_id
+                for stage_key, stage_id in stage_map.items()
+                if isinstance(stage_key, str) and "exit" in stage_key.lower()
+            ]
+        if not preferred_stage_ids and len(stage_map) == len(exits):
+            preferred_stage_ids = list(stage_map.values())
+        if not preferred_stage_ids:
+            preferred_stage_ids = list(stage_map.values())[: len(exits)]
+
+        for stage_id, exit_geom in zip(preferred_stage_ids, exits, strict=False):
+            if stage_id == -1:
+                continue
+            distance = point.distance(exit_geom)
+
+            if distance < min_distance:
+                min_distance = distance
+                nearest_stage_id = stage_id
+        if nearest_stage_id is not None:
+            return nearest_stage_id
+
+    raise ValueError("No exits available for nearest-exit assignment")
+
+
+def _flow_windows(params: dict, n_agents: int) -> list[dict]:
+    """The arrival windows of a flow start area; one window without a schedule."""
+    if params.get("flow_schedule"):
+        return [_normalize_flow_schedule_entry(e) for e in params["flow_schedule"]]
+    start = max(0, params.get("flow_start_time", 0))
+    end = max(start + 0.1, params.get("flow_end_time", 10))
+    return [{"flow_start_time": start, "flow_end_time": end, "number": n_agents}]
+
+
+def _normalize_flow_schedule_entry(entry: dict) -> dict:
+    start_time = entry.get("flow_start_time", entry.get("start_time_s"))
+    end_time = entry.get("flow_end_time", entry.get("end_time_s"))
+    number = entry.get("number", entry.get("sim_count"))
+
+    if start_time is None or end_time is None or number is None:
+        raise ValueError(
+            "Each flow schedule entry must define start/end time and number. "
+            "Accepted keys: flow_start_time|start_time_s, flow_end_time|end_time_s, number|sim_count."
+        )
+
+    start_time = float(start_time)
+    end_time = float(end_time)
+    number = int(number)
+
+    if start_time < 0 or end_time <= start_time:
+        raise ValueError(
+            f"Invalid flow window [{start_time}, {end_time}] - end_time must be greater than start_time."
+        )
+    if number <= 0:
+        raise ValueError(f"Flow schedule numbers must be positive integers, got {number!r}")
+
+    normalized: dict[str, Any] = {
+        "flow_start_time": start_time,
+        "flow_end_time": end_time,
+        "number": number,
+    }
+    if entry.get("strict"):
+        normalized["strict"] = True
+    return normalized
+
+
+def _get_distribution_mode_and_count(params):
+    """Get distribution mode and agent count based on distribution_mode parameter.
+
+    Returns:
+        tuple: (distribution_mode, number_of_agents)
+            - distribution_mode: 'by_number' or 'by_percentage'
+            - number_of_agents: 0 for percentage mode, actual count for by_number
+    """
+    mode = params.get("distribution_mode", "by_number")
+    if mode == "by_number":
+        number = int(params.get("number", 0))
+        return mode, max(0, number)
+    elif mode in {"by_percentage", "fill_area", "until_full"}:
+        return "by_percentage", 0
+    else:
+        number = int(params.get("number", 0))
+        return "by_number", max(0, number)
+
+
+def _get_distribution_percentage(params):
+    """Return clamped distribution density percentage for by_percentage mode."""
+    mode = params.get("distribution_mode", "by_number")
+    default_percentage = 100 if mode in {"fill_area", "until_full"} else 50
+    raw_percentage = params.get("percentage", default_percentage)
+    try:
+        percentage = int(float(raw_percentage))
+    except (TypeError, ValueError):
+        percentage = default_percentage
+    return max(1, min(100, percentage))
+
+
+def _normalize_bool(value: Any) -> bool:
+    """Normalize booleans from JSON-like payloads."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        normalized = value.strip().lower()
+        if normalized in {"true", "1", "yes", "on"}:
+            return True
+        if normalized in {"false", "0", "no", "off", ""}:
+            return False
+    return bool(value)
+
+
+def _normalize_checkpoint_mode(
+    waiting_time: Any,
+    enable_throughput_throttling: Any,
+    speed_factor: Any,
+) -> tuple[float, bool, float]:
+    """Enforce mutually exclusive checkpoint behavior modes."""
+    try:
+        normalized_waiting_time = float(waiting_time)
+    except (TypeError, ValueError):
+        normalized_waiting_time = 0.0
+    if not math.isfinite(normalized_waiting_time) or normalized_waiting_time < 0.0:
+        normalized_waiting_time = 0.0
+
+    normalized_throughput = _normalize_bool(enable_throughput_throttling)
+    normalized_speed_factor = _normalize_speed_factor(speed_factor)
+
+    if normalized_waiting_time > 0.0:
+        normalized_throughput = False
+        normalized_speed_factor = 1.0
+    elif normalized_throughput:
+        normalized_waiting_time = 0.0
+        normalized_speed_factor = 1.0
+    elif abs(normalized_speed_factor - 1.0) > 1e-9:
+        normalized_waiting_time = 0.0
+        normalized_throughput = False
+
+    return normalized_waiting_time, normalized_throughput, normalized_speed_factor
+
+
+def _normalize_speed_factor(value: Any) -> float:
+    """Normalize checkpoint speed factor to the supported interval [0, 3]."""
+    try:
+        speed_factor = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(speed_factor) or speed_factor < 0.0:
+        return 1.0
+    # Why: (unclear — pending audit; see #53). Note: stage_configs elsewhere
+    # in this module clamps speed_factor to [0, 1]; the two ranges disagree
+    # and should be reconciled once the editor-side contract is pinned.
+    return min(speed_factor, 3.0)
+
+
+def _speed_param(params: dict, canonical: str, legacy: str, default: Any) -> Any:
+    """Read a speed-family param preferring the canonical name (#73).
+
+    An explicit JSON ``null`` counts as "not provided" for either
+    spelling — it must not shadow a valid value under the other name.
+    """
+    value = params.get(canonical)
+    if value is None:
+        value = params.get(legacy)
+    return default if value is None else value
+
+
+def uses_complete_config(data: dict[str, Any]) -> bool:
+    """True when the journeys_v2 path runs; False selects the fallback path.
+
+    Journey Definition v2 (issue #376) is the only journey path. The
+    fallback runs when no distribution has journeys or a journey is
+    missing altogether.
+    """
+    if "distributions" not in data or not data["distributions"]:
+        return False
+    return bool(data.get("journeys_v2")) and any(
+        (d.get("journey_weights") or [])
+        for d in (data.get("distributions") or {}).values()
+    )
+
+
+def _get_max_agent_radius(params):
+    """Get the radius used for placement spacing.
+
+    Returns the mean radius for both constant and Gaussian distributions,
+    matching the placement behavior of the Web-Based JuPedSim editor. A
+    previous implementation used mean + 3*std as a safety margin for the
+    Gaussian case; that turned out to be too conservative and rejected
+    packings the editor accepts. Initial micro-overlaps from sampled
+    radii above the mean are handled by the simulator's dynamics phase.
+    """
+    groups = params.get(GROUPS_KEY)
+    if groups:
+        return max(_effective_mean_radius(g) for g in groups)
+    return params.get("radius", 0.2)
+
+
+def _effective_mean_radius(group):
+    """The mean radius the sampler uses for a population group."""
+    if group.get("radius_distribution") == "gaussian" and group.get("radius_std"):
+        return max(0.1, min(1.0, group["radius"]))
+    return group["radius"]
+
+# --- conversion -------------------------------------------------------------
 
 V3_MODEL_NAMES = {engine: v3 for v3, engine in ENGINE_MODEL_NAMES.items()}
 # Values the old loader and JuPedSim use when the file leaves them out.
