@@ -315,6 +315,10 @@ This run contains 80 agents: 50 at the start and 15 in each window.
   where they apply **(decided)**. There are no bounds keys (`min`, `max`,
   `a`, `b`): the library would ignore them. A waiting time has the same
   keys, but its `std` is optional with default 0.
+- *Decided during implementation:* a constant value or Gaussian mean of a
+  per-agent model field must lie in the model's range (error at set-up
+  with the field's path), and Gaussian draws are clipped to that range,
+  so that a valid document does not fail at random.
 
 ### Model
 
@@ -377,6 +381,12 @@ The format has a schema **(decided)**.
 With several regions it also returns the region id and `z`
 **(proposal)**, otherwise levels cannot be told apart.
 
+*Decided during implementation:* the table always has the columns
+`frame, id, x, y, z, region`, also for one region, so code that reads it
+does not depend on the number of regions. Agent ids are run-local,
+1..N in creation order, because JuPedSim's ids count per process and
+made the table of a run depend on what ran before in the process.
+
 ## Python API
 
 Renamed to match the file **(decided)**: `Scenario.start_areas`,
@@ -433,6 +443,11 @@ schema-valid file can hide differences in all three.
 
 ## Order of work (proposal)
 
+Status 2026-11-30: steps 1 to 3 are done in the library (branch
+`feature/scenario-format-v3-regions`); acceptance scenarios 2 and 3 pass
+in the library. Steps 4 and 5 (the app) are open, so acceptance
+scenario 1 and the comparison of app and download are not done yet.
+
 1. Schema file and reference page; the three acceptance scenarios
    written by hand in the new format.
 2. Library, single region: loader, validator, renamed `Scenario` API,
@@ -459,6 +474,14 @@ path to that point, without a floor field. Targets with several areas
 and exit choice by travel time need JuPedSim targets, whose floor fields
 provide the travel time, so step 3 registers every exit and waypoint as
 a native target and routes agents to targets, not to points.
+
+*Decided during implementation:* at an exit with a throughput limit a
+gate over the exit's areas queues the agents, and an agent the gate lets
+through is removed at once instead of walking on into the exit. Walking
+on made the spacing of removals depend on how far the crowd had pushed
+a queued agent out of the area (2.31 s gaps for a 2.0 s limit on 14 of
+31 seeds). A removed agent can disappear up to about 0.3 m before the
+exit area in a playback.
 
 ## Open questions
 
