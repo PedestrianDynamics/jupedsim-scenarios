@@ -114,15 +114,20 @@ def _two_areas_with_premovement(routed: bool) -> Scenario:
 
 
 def _premovement_per_area(scenario: Scenario) -> tuple[list[float], list[float]]:
+    """When each agent may move, in run-local id order, split after the first area.
+
+    The engine creates the agents area by area in document order, so the
+    first five run-local ids are the first area's.
+    """
     from jupedsim_scenarios import ScenarioRunner
 
     with ScenarioRunner(scenario, seed=1) as runner:
-        times = runner._premovement_times
-        ordered = [times[i]["premovement_time"] for i in sorted(times)]
+        local = runner._engine.agent_ids
+        moves = {local[agent_id]: at for at, agent_id in runner._engine._speeds._pending}
+    ordered = [moves[i] for i in sorted(moves)]
     return ordered[:5], ordered[5:]
 
 
-@pytest.mark.skip(reason="steering engine, removed with it")
 @pytest.mark.parametrize("routed", [True, False], ids=["routed", "unrouted"])
 def test_two_start_areas_draw_their_own_premovement_times(routed):
     pytest.importorskip("jupedsim")
@@ -131,7 +136,6 @@ def test_two_start_areas_draw_their_own_premovement_times(routed):
     assert sorted(first) != sorted(second)
 
 
-@pytest.mark.skip(reason="steering engine, removed with it")
 def test_first_area_keeps_the_premovement_stream_of_a_single_area():
     pytest.importorskip("jupedsim")
     single = _two_areas_with_premovement(routed=True)

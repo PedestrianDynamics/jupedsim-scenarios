@@ -111,6 +111,38 @@ def test_blocked_arrival_waits_and_never_comes_early():
     assert any(c > d + 0.5 for c, d in zip(created, due, strict=False))
 
 
+def test_a_blocked_arrival_keeps_the_values_of_its_draw():
+    """An arrival that waits for room over several steps is created with the
+    radius and desired speed drawn for its place in the queue."""
+    from jupedsim_scenarios.agents import StartArea
+    from jupedsim_scenarios.geometry import build_geometry
+
+    data = _slow_one_agent_area([{"start": 0, "end": 6, "number": 6}])
+    data["agent_profiles"]["slow"] = {
+        "radius": {"distribution": "gaussian", "mean": 0.2, "std": 0.01},
+        "desired_speed": {"distribution": "gaussian", "mean": 0.1, "std": 0.02},
+    }
+    seen = {}
+
+    def record(engine):
+        for agent_id, local in engine.agent_ids.items():
+            if local not in seen:
+                state = engine.simulation.agent(agent_id).state
+                seen[local] = (engine.time, state.radius, state.desired_speed)
+
+    engine = _drive(data, on_step=record)
+    due = arrival_times([{"start": 0, "end": 6, "number": 6}])
+    start = StartArea(data, "source", build_geometry(data), engine.seed, len(due))
+    created = [seen[local] for local in sorted(seen)]
+    assert len(created) > 1
+    assert any(time > d + 0.5 for (time, _, _), d in zip(created, due, strict=False))
+    for index, (_, radius, speed) in enumerate(created):
+        draw = start.arrival_draw(index)
+        assert radius == pytest.approx(draw.radius)
+        assert speed == pytest.approx(draw.speed)
+    assert len({radius for _, radius, _ in created}) > 1
+
+
 def test_arrivals_still_waiting_at_max_time_are_not_counted():
     data = _slow_one_agent_area([{"start": 0, "end": 6, "number": 6}])
     data["simulation"]["max_time"] = 10.0
