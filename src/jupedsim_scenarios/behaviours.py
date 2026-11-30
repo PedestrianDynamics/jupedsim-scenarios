@@ -6,8 +6,8 @@ target that holds agents, steers the agent where it says, and asks it every
 step which agents may go on.
 
 A wait starts when the agent reaches the waypoint and lasts a time sampled
-per agent and visit. A gate admits agents first in, first out, one every
-``1 / max_throughput`` seconds.
+per agent and visit. A gate admits agents first in, first out, on
+average one every ``1 / max_throughput`` seconds.
 """
 
 from __future__ import annotations
@@ -125,7 +125,23 @@ class Holds:
             del self._release_at[agent]
             self._points.pop(agent, None)
         for gate in self._gates.values():
-            if gate.queue and time + _SLACK >= gate.next_release:
-                done.append(gate.queue.popleft())
-                gate.next_release = time + gate.interval
+            done.extend(_let_through(gate, time))
         return done
+
+
+def _let_through(gate: _Gate, time: float) -> list[int]:
+    """The agents ``gate`` lets through at ``time``.
+
+    Releases follow a schedule one interval apart while agents queue, so
+    the limit holds on average and several agents pass in one step when
+    the interval is shorter than it. An idle gate restarts the schedule
+    at the next agent and banks no releases.
+    """
+    if not gate.queue:
+        gate.next_release = max(gate.next_release, time)
+        return []
+    passed = []
+    while gate.queue and time + _SLACK >= gate.next_release:
+        passed.append(gate.queue.popleft())
+        gate.next_release += gate.interval
+    return passed

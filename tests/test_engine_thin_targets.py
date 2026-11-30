@@ -107,7 +107,7 @@ def test_agents_leave_through_a_thin_limited_exit_one_per_interval():
     assert len(removed) == 6
     assert set(engine.exits_taken.values()) == {"main"}
     gaps = [b - a for a, b in zip(removed, removed[1:], strict=False)]
-    assert min(gaps) >= 1.0 - 1e-6
+    assert min(gaps) >= 1.0 - engine.simulation.delta_time() - 1e-6
 
 
 def test_issue_15_exit_is_reached_by_agents_of_the_default_radius():

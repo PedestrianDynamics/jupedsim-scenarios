@@ -9,7 +9,7 @@ from format_helpers import bare_document, read_valid
 from shapely.geometry import Point, Polygon
 
 from jupedsim_scenarios import Scenario, run_scenario
-from jupedsim_scenarios.behaviours import sample_wait, wait_seed
+from jupedsim_scenarios.behaviours import Holds, sample_wait, wait_seed
 from jupedsim_scenarios.engine import Engine
 
 DT = 0.01
@@ -182,6 +182,58 @@ def test_a_limited_exit_releases_one_agent_per_interval():
     assert set(engine.exits_taken.values()) == {"main"}
     for gap in _gaps([time for _, time in log.removed]):
         assert gap == pytest.approx(2.0, abs=2 * DT)
+
+
+def _gate(max_throughput):
+    return Holds({"exits": {"main": {"max_throughput": max_throughput}}}, seed=1)
+
+
+def _release_times(holds, dt, steps, queued=None):
+    """Times of releases at each step; ``queued`` agents join at time 0."""
+    for agent in range(queued or 0):
+        holds.queue(agent, "main")
+    return [k * dt for k in range(steps) for _ in holds.released(k * dt)]
+
+
+@pytest.mark.parametrize("dt", [0.05, 0.01])
+@pytest.mark.parametrize("max_throughput", [1.3, 3.0])
+def test_a_standing_queue_is_released_at_the_declared_rate_on_average(dt, max_throughput):
+    times = _release_times(_gate(max_throughput), dt, round(60 / dt), queued=200)
+    releases = 100 if max_throughput > 2 else 30
+
+    mean_gap = (times[releases] - times[0]) / releases
+    assert mean_gap == pytest.approx(1 / max_throughput, rel=0.005)
+
+
+def test_a_limit_shorter_than_a_step_releases_several_agents_per_step():
+    times = _release_times(_gate(30.0), 0.05, 41, queued=200)
+
+    assert times[0] == 0.0
+    assert len(times) == pytest.approx(30 * 2.0, abs=2)
+
+
+def test_the_first_agent_at_an_idle_gate_passes_at_once():
+    holds = _gate(0.5)
+    assert holds.released(0.0) == []
+    assert holds.released(7.3) == []
+    holds.queue(1, "main")
+
+    assert holds.released(7.31) == [1]
+
+
+def test_an_idle_gate_does_not_bank_releases():
+    holds = _gate(1.0)
+    holds.queue(1, "main")
+    assert holds.released(0.0) == [1]
+    for k in range(1, 1000):
+        assert holds.released(k * 0.01) == []  # ten idle seconds
+    for agent in range(2, 7):
+        holds.queue(agent, "main")
+
+    times = [t for t in (10.0 + k * 0.01 for k in range(500)) for _ in holds.released(t)]
+    assert times[0] == pytest.approx(10.0)
+    for gap in _gaps(times):
+        assert gap == pytest.approx(1.0, abs=0.011)
 
 
 def test_queued_agents_keep_their_exit_and_leave_in_arrival_order():

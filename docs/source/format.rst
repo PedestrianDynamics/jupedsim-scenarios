@@ -351,9 +351,12 @@ the summary use the area as drawn.
 Two areas of one exit capped at 2 agents/s admit 2 agents/s in total.
 Doors that are metered independently are separate exits. An agent that
 enters an exit with a limit stops where it entered and joins one queue,
-first in, first out. Agents are let through in that order, at most one
-every ``1 / max_throughput`` seconds; an agent that finds the queue empty
-and the last release long enough ago goes through at once. At an exit the
+first in, first out. Agents are let through in that order on a schedule
+of one every ``1 / max_throughput`` seconds, so a standing queue meets
+the limit on average, also when the interval is shorter than a time step
+(several agents then pass in one step). An agent that finds the queue
+empty and the last release at least one interval ago goes through at
+once; a gate that stood idle saves up no releases. At an exit the
 agent is removed when it is let through, where it stands. The queue can
 push an agent a little out of the exit area, so in a playback it can
 disappear just before the area; in the one case we measured, 0.28 m

@@ -100,9 +100,11 @@ scenario and seed give other results than before; see "Changed".
 - A wait starts when the agent enters the waypoint; the agent then
   stands at a point inside the area until its time is up. Gaussian
   waits are drawn per agent and visit, with a floor of 0.1 s.
-- A throughput limit queues agents first in, first out and lets one
-  through at most every `1 / max_throughput` seconds, shared across the
-  target's areas. At an exit the agent is removed where it stands when
+- A throughput limit queues agents first in, first out and lets them
+  through on a schedule of one every `1 / max_throughput` seconds,
+  shared across the target's areas, so the limit is met on average, also
+  with a large `dt` or an interval shorter than `dt`; a gate that stood
+  idle saves up no releases. At an exit the agent is removed where it stands when
   it is let through, so in a playback it can disappear just before the
   exit area (0.28 m in the one case we measured).
 - A zone multiplies each agent's own desired speed; where zones
