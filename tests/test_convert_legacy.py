@@ -6,8 +6,6 @@ import copy
 import importlib.util
 import json
 import pathlib
-import subprocess
-import sys
 
 import pytest
 from shapely import wkt as shapely_wkt
@@ -463,54 +461,32 @@ def test_command_line_writes_the_file_and_prints_notes(tmp_path, capsys):
     assert "simulation: dt was left to the loader" in capsys.readouterr().out
 
 
-# --- golden runs -----------------------------------------------------------
+# --- committed v3 counterparts --------------------------------------------
 
-_RUN = """
-import json, sys
-from jupedsim_scenarios import load_scenario, run_scenario
-
-document, out = sys.argv[1:3]
-result = run_scenario(load_scenario(document), every_nth_frame=10, output_path=out)
-if not result.success:
-    sys.exit(f"simulation failed: {result.metrics.get('message', 'unknown')}")
-print(json.dumps({"evacuation_time": result.evacuation_time, "agents": result.total_agents}))
-"""
-
-EXPECTED = json.loads((GOLDEN / "expected.json").read_text())
-sys.path.insert(0, str(GOLDEN))
-from hash_trajectory import hash_trajectory  # noqa: E402
-
-# Golden fixtures written in format v3 have no old source to convert; every
-# other entry must have one under tests/legacy_inputs/.
+# The v3 document each old input converts to: the golden fixture converted
+# from it, or a pinned conversion where no committed file is one (examples
+# edited by hand after their conversion are not).
+PINNED = ROOT / "tests" / "legacy_expected"
 WRITTEN_IN_V3 = {"two_windows_initial", "staircase", "exit_by_travel_time"}
-CONVERTED_GOLDEN = sorted(set(EXPECTED) - WRITTEN_IN_V3)
 
 
-@pytest.mark.parametrize("name", CONVERTED_GOLDEN)
-def test_converted_golden_fixture_reproduces_its_run(name, tmp_path):
-    """Each run is a fresh process, as in test_golden_run.
+def _committed_v3(name: str) -> pathlib.Path:
+    stem = pathlib.Path(name).stem
+    if (PINNED / f"{stem}.json").exists():
+        return PINNED / f"{stem}.json"
+    return GOLDEN / "fixtures" / stem / "scenario.json"
 
-    The run takes seed and dt from the converted document, so a wrong value
-    from the converter fails here.
-    """
-    pytest.importorskip("jupedsim")
-    expected = EXPECTED[name]
+
+@pytest.mark.parametrize("name", OLD_INPUTS)
+def test_converted_document_equals_its_committed_v3_file(name):
     old, wkt = script.read_old_file(LEGACY / name)
     v3, _ = convert(old, wkt)
-    assert v3["simulation"]["seed"] == expected["seed"]
-    assert v3["simulation"]["dt"] == expected["dt"]
-    document = tmp_path / "scenario.json"
-    document.write_text(json.dumps(v3))
-    out = tmp_path / f"{name}.h5"
-    cmd = [sys.executable, "-c", _RUN, str(document), str(out)]
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    assert proc.returncode == 0, proc.stderr
-    summary = json.loads(proc.stdout.strip().splitlines()[-1])
-    assert summary["agents"] == sum(
-        d["parameters"]["number"] for d in old["distributions"].values()
-    )
-    assert hash_trajectory(out) == expected["hash"]
-    assert summary["evacuation_time"] == pytest.approx(expected["time_to_all_arrived"], abs=1e-6)
+    assert v3 == json.loads(_committed_v3(name).read_text())
+
+
+def test_every_golden_fixture_not_written_in_v3_has_an_old_input():
+    fixtures = {path.name for path in (GOLDEN / "fixtures").iterdir()}
+    assert fixtures - WRITTEN_IN_V3 <= {pathlib.Path(name).stem for name in OLD_INPUTS}
 
 
 def test_region_polygon_is_kept_without_its_closing_point():
