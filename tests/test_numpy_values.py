@@ -8,7 +8,14 @@ import numpy as np
 import pytest
 from format_helpers import read_valid
 
-from jupedsim_scenarios import Scenario, ScenarioFormatError, load_scenario, save_scenario
+from jupedsim_scenarios import (
+    Scenario,
+    ScenarioFormatError,
+    load_scenario,
+    run_local,
+    run_scenario,
+    save_scenario,
+)
 from jupedsim_scenarios.format_v3 import validate
 
 
@@ -95,3 +102,36 @@ def test_a_scenario_set_with_numpy_numbers_saves_and_loads(tmp_path):
     assert _plain(scenario.raw)
     assert loaded.raw == json.loads(json.dumps(before))
     assert loaded.raw["start_areas"]["hall"]["initial"]["number"] == 6
+
+
+def _numpy_document():
+    data = read_valid("waiting_corridor")
+    data["simulation"]["seed"] = np.int64(3)
+    data["start_areas"]["hall"]["initial"]["number"] = np.int64(4)
+    area = data["start_areas"]["hall"]
+    area["boundary"] = [[np.float64(x), np.float64(y)] for x, y in area["boundary"]]
+    return data
+
+
+def test_a_raw_document_with_numpy_numbers_runs_saves_and_reloads(tmp_path):
+    data = _numpy_document()
+    plain = json.loads(json.dumps(data, default=lambda v: v.item()))
+    validate(data)
+    scenario = Scenario(raw=data)
+
+    assert _plain(scenario.raw)
+    result = run_scenario(scenario)
+    result.cleanup()
+    save_scenario(scenario, tmp_path / "scenario.json")
+    assert load_scenario(tmp_path / "scenario.json").raw == plain
+    sweep = run_local(scenario, out_dir=tmp_path / "local", seeds=2, workers=1)
+    assert json.loads((tmp_path / "local" / "scenario.json").read_text()) == plain
+    sweep.cleanup()
+
+
+def test_numpy_numbers_put_into_raw_later_still_save(tmp_path):
+    scenario = _scenario()
+    scenario.raw["simulation"]["seed"] = np.int64(9)
+
+    save_scenario(scenario, tmp_path / "scenario.json")
+    assert load_scenario(tmp_path / "scenario.json").seed == 9

@@ -121,6 +121,25 @@ def _plain(value: Any) -> Any:
     return value.item() if isinstance(value, np.generic) else value
 
 
+def _plain_in_place(document: Any) -> None:
+    """Replace the numpy numbers in a document's dicts and lists by plain ones."""
+    if not isinstance(document, (dict, list)):
+        return
+    items = document.items() if isinstance(document, dict) else enumerate(document)
+    for key, value in list(items):
+        if isinstance(value, np.generic):
+            document[key] = value.item()
+        elif isinstance(value, (dict, list)):
+            _plain_in_place(value)
+
+
+def _json_number(value: Any) -> Any:
+    """A numpy number as a plain one for :func:`json.dumps`."""
+    if isinstance(value, np.generic):
+        return value.item()
+    raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+
+
 def _ensure_positive_int(name: str, value: Any) -> int:
     if not _is_integer(value) or value <= 0:
         raise ValueError(f"{name} must be a positive integer, got {value!r}")
@@ -352,6 +371,9 @@ class Scenario:
     raw: dict[str, Any]
     source_path: str | None = None
 
+    def __post_init__(self) -> None:
+        _plain_in_place(self.raw)
+
     # -- geometry ------------------------------------------------------------
 
     @property
@@ -470,11 +492,11 @@ class Scenario:
     def to_json(self) -> str:
         """The v3 document as JSON text; :func:`save_scenario` writes it to disk.
 
-        The default :func:`json.dumps` encoder is used with no fallback, so an
-        unsupported type stuffed into ``raw`` raises ``TypeError`` rather than
-        being stringified.
+        Numpy numbers are written as plain numbers; any other unsupported
+        type stuffed into ``raw`` raises ``TypeError`` rather than being
+        stringified.
         """
-        return json.dumps(self.raw, indent=2)
+        return json.dumps(self.raw, indent=2, default=_json_number)
 
     def _total_agents(self) -> int:
         return sum(_start_area_agents(self.raw, area) for area in self.start_areas.values())

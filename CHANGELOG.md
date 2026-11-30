@@ -272,7 +272,8 @@ scenario and seed give other results than before; see "Changed".
 
 - Numpy numbers, such as the values of a sweep axis built with
   `np.arange`, are accepted wherever the file or a setter expects a
-  number or an integer, and are stored as plain Python numbers, so the
+  number or an integer, and are stored as plain Python numbers, also
+  when they are in a document given to `Scenario(raw=...)`, so the
   scenario saves as JSON. Before, `set_initial_count` and
   `set_arrivals` refused a numpy integer. A boolean is not accepted as
   a count.
