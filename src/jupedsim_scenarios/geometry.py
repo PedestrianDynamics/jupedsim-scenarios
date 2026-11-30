@@ -7,7 +7,9 @@ from dataclasses import dataclass
 
 import jupedsim as jps
 import numpy as np
+import shapely
 from shapely.geometry import Polygon
+from shapely.ops import unary_union
 
 from .format_v3 import ScenarioFormatError, region_polygons
 
@@ -99,9 +101,9 @@ def target_area_boundaries(
     ``standoff`` from the walls. An area is handed over unchanged if its part
     in the region is at least ``standoff + cell / 2`` deep, or if such a
     cell lies where an agent can stand on any lattice. A thinner one is
-    thickened by that depth on both sides of its thin direction. Only the
-    grown parts connected to the area's own walkable part are kept, so it
-    does not reach through a wall into another part of the region.
+    swept by that depth both ways along its thin direction, each slice of
+    it only as far as the first wall, so every point it gains lies on a
+    straight walkable line from the area along that direction.
     """
     depth = standoff + cell / 2
     walkable = Polygon(boundary).intersection(region)
@@ -109,12 +111,8 @@ def target_area_boundaries(
         return [boundary]
     if _reachable(walkable, region, standoff, cell):
         return [boundary]
-    grown = _thicken(walkable, depth).intersection(region)
-    return [
-        [list(point) for point in piece.exterior.coords[:-1]]
-        for piece in _polygons(grown)
-        if piece.intersects(walkable)
-    ]
+    grown = _thicken(walkable, region, depth)
+    return [[list(point) for point in piece.exterior.coords[:-1]] for piece in _polygons(grown)]
 
 
 def _reachable(walkable, region: Polygon, standoff: float, cell: float) -> bool:
@@ -124,19 +122,60 @@ def _reachable(walkable, region: Polygon, standoff: float, cell: float) -> bool:
     return not centres.buffer(-cell * math.sqrt(2) / 2).is_empty
 
 
-def _thicken(shape, depth: float):
-    """``shape`` grown by ``depth`` across the short side of its bounding rectangle."""
+def _thicken(shape, region: Polygon, depth: float):
+    """``shape`` swept by ``depth`` across the short side of its bounding
+    rectangle; also along the long side if that is shorter than ``depth``."""
     # Shapely flags a division by zero for axis-parallel sides; the rectangle is right.
     with np.errstate(divide="ignore", invalid="ignore"):
         rectangle = shape.minimum_rotated_rectangle
-    a, b, c, d = (np.array(point) for point in rectangle.exterior.coords[:4])
+    a, b, c, _ = (np.array(point) for point in rectangle.exterior.coords[:4])
     if np.linalg.norm(b - a) < np.linalg.norm(c - b):
-        a, b, c, d = b, c, d, a
-    if np.linalg.norm(b - a) < depth:
-        return shape.buffer(depth, join_style="mitre")
-    across = (c - b) / np.linalg.norm(c - b) * depth
-    band = Polygon([a - across, b - across, c + across, d + across])
-    return shape.buffer(depth, join_style="mitre").intersection(band)
+        a, b, c = b, c, c + (a - b)
+    along = (b - a) / np.linalg.norm(b - a)
+    across = (c - b) / np.linalg.norm(c - b)
+    grown = _sweep(shape, region, along, across, depth)
+    if np.linalg.norm(b - a) >= depth:
+        return grown
+    return _sweep(grown, region, across, along, depth)
+
+
+# Width of the slices a thin area is swept in; a slice may pass a wall's
+# end by at most this much.
+_SLICE = 0.02
+
+
+def _sweep(shape, region: Polygon, along, across, depth: float):
+    """``shape`` swept ``depth`` both ways along ``across`` in slices along
+    ``along``, each slice kept only where it is connected to ``shape``
+    inside the walkable ``region``."""
+    lo, hi = _extent(shape, along)
+    parts = [shape]
+    for start in np.arange(lo, hi, _SLICE):
+        parts.extend(
+            _sweep_slice(shape, region, along, across, depth, start, min(start + _SLICE, hi))
+        )
+    return unary_union(parts)
+
+
+def _sweep_slice(shape, region: Polygon, along, across, depth: float, start, end) -> list:
+    slice_ = shape.intersection(_box(along, across, (start, end), _extent(shape, across)))
+    if slice_.is_empty:
+        return []
+    low, high = _extent(slice_, across)
+    reach = _box(along, across, (start, end), (low - depth, high + depth))
+    return [part for part in _polygons(region.intersection(reach)) if part.intersects(slice_)]
+
+
+def _extent(shape, direction) -> tuple[float, float]:
+    """Smallest and largest coordinate of ``shape`` along the unit ``direction``."""
+    values = shapely.get_coordinates(shape) @ direction
+    return float(values.min()), float(values.max())
+
+
+def _box(along, across, span_along, span_across) -> Polygon:
+    """The rectangle of the given spans along two orthogonal unit directions."""
+    (s0, s1), (t0, t1) = span_along, span_across
+    return Polygon([s * along + t * across for s, t in ((s0, t0), (s1, t0), (s1, t1), (s0, t1))])
 
 
 def _polygons(shape) -> list[Polygon]:

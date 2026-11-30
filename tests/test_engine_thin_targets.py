@@ -156,6 +156,75 @@ def test_a_thin_area_does_not_grow_through_a_wall_into_another_part_of_its_regio
     assert all(Polygon(boundary).bounds[2] <= 10 + 1e-9 for boundary in grown)
 
 
+WALL = _rect(10, 0.5, 10.2, 9)
+
+
+def test_a_thin_area_does_not_grow_round_the_end_of_a_wall():
+    # The strip spans the end of the wall at y = 9.
+    region = Polygon(_rect(0, 0, WIDTH, 10), [WALL])
+    grown = target_area_boundaries(_rect(9.9, 7.5, 10, 9.5), region, 0.45, 0.2)
+
+    behind = Polygon(_rect(10.2, 0.5, WIDTH, 9))
+    assert sum(Polygon(boundary).intersection(behind).area for boundary in grown) < 0.03
+
+
+def test_agents_behind_a_wall_walk_round_it_to_a_thin_exit_at_its_end():
+    data = _room("CollisionFreeSpeedModel", 0.1, 10)
+    data["geometry"]["regions"][0]["holes"] = [WALL]
+    data["exits"] = {"main": _area(_rect(9.9, 7.5, 10, 9.5))}
+    data["start_areas"]["hall"]["boundary"] = _rect(12, 1, 18, 6)
+    engine = Engine(data, seed=None, dt=None, writer=None)
+    last = {}
+    while not engine.finished:
+        last.update({a.id: (a.location.x, a.location.y) for a in engine.simulation.agents()})
+        engine.step()
+
+    assert engine.counts()["evacuated"] == 10
+    assert all(y > 8.9 or x < 10.1 for x, y in last.values()), sorted(last.values())
+
+
+def _diagonal_strip(depth):
+    # Along the wall from (16.1, 10) to (20.1, 6), on the room's side.
+    nx, ny = -(2**-0.5), -(2**-0.5)
+    a, b = (16.1, 10), (20.1, 6)
+    return [
+        list(a),
+        list(b),
+        [b[0] + nx * depth, b[1] + ny * depth],
+        [a[0] + nx * depth, a[1] + ny * depth],
+    ]
+
+
+EXITS_AT_WALLS = {
+    "west": (_rect(0, 4, 0.1, 6), []),
+    "north": (_rect(9, 9.9, 11, 10), []),
+    "south": (_rect(9, 0, 11, 0.1), []),
+    "diagonal": (_diagonal_strip(0.1), []),
+    "column in front": (_rect(WIDTH - 0.1, 4, WIDTH, 6), [_rect(19.3, 4.8, 19.6, 5.2)]),
+}
+
+
+@pytest.mark.parametrize("model", MODELS)
+@pytest.mark.parametrize("name", EXITS_AT_WALLS)
+def test_agents_leave_through_thin_exits_at_other_walls(model, name):
+    exit_area, holes = EXITS_AT_WALLS[name]
+    data = _room(model, 0.1, 10)
+    data["geometry"]["regions"][0]["holes"] = holes
+    if name == "diagonal":
+        data["geometry"]["regions"][0]["boundary"] = [
+            [0, 0],
+            [WIDTH, 0],
+            [WIDTH, 6],
+            [16.1, 10],
+            [0, 10],
+        ]
+    data["exits"] = {"main": _area(exit_area)}
+    data["start_areas"]["hall"]["boundary"] = _rect(6, 3, 12, 7)
+    engine = _run(data)
+
+    assert engine.counts()["evacuated"] == 10
+
+
 def test_widened_areas_leave_the_document_unchanged():
     data = _room("CollisionFreeSpeedModel", 0.1, 1, max_time=60)
     before = copy.deepcopy(data)
