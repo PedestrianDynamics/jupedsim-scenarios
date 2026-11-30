@@ -93,6 +93,8 @@ earlier format are no longer loaded.
   of one region, and covers all regions. Agent ids are 1..N in the order
   the agents were created in this run, in the table, in
   `ScenarioResult.visualise()` and in a sweep saved and loaded again.
+  `SweepResult.load` refuses a file saved by an earlier version, which
+  lacks the id maps; run the sweep again.
 - If the initial agents of a start area do not fit at the first random
   placement, we try again with up to four more seeds derived from the
   run's seed before the set-up fails.

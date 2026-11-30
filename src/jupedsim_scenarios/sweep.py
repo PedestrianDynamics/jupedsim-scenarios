@@ -104,6 +104,19 @@ def _from_pairs(pairs: list[list[Any]] | None) -> dict[int, Any] | None:
     return {int(key): value for key, value in pairs}
 
 
+_ID_MAP_FIELDS = ("agent_ids", "region_names")
+
+
+def _require_id_maps(trials: list[dict], path: str | pathlib.Path) -> None:
+    """Every saved trial carries the id map fields, possibly ``null`` for a failed run."""
+    missing = sorted({name for t in trials for name in _ID_MAP_FIELDS if name not in t})
+    if missing:
+        raise ValueError(
+            f"{path}: the trials have no {' and no '.join(missing)}; the file was saved "
+            "by an earlier version of jupedsim_scenarios. Run the sweep again."
+        )
+
+
 def _walkable_or_none(scenario: Scenario):
     """The walkable polygon, or ``None`` for a scenario with several regions."""
     try:
@@ -245,8 +258,14 @@ class SweepResult:
         ``FileNotFoundError``. The metrics-derived properties on
         ``ScenarioResult`` (success, evacuation_time, …) work either
         way because they read from the metrics dict.
+
+        A file without the agent id map and region names of each trial
+        (written by an earlier version) is refused with ``ValueError``:
+        its tables could not be given with run-local ids. Run the sweep
+        again.
         """
         data = json.loads(pathlib.Path(path).read_text())
+        _require_id_maps(data["trials"], path)
         trials = [
             Trial(
                 index=t["index"],

@@ -476,3 +476,12 @@ def test_same_seed_gives_the_same_table_in_any_process_and_under_a_sweep(tmp_pat
         assert [_table_hash(t.result) for t in sweep.trials] == [fresh, fresh]
     finally:
         sweep.cleanup()
+
+
+def test_loading_a_sweep_saved_without_id_maps_is_refused(tmp_path):
+    trial = {"index": 0, "axis_values": {}, "seed": 7, "trajectory_path": None,
+             "metrics": {"seed": 7, "success": True}}
+    out = tmp_path / "earlier.json"
+    out.write_text(json.dumps({"axes": {}, "seeds": [7], "meta": {}, "trials": [trial]}))
+    with pytest.raises(ValueError, match="no agent_ids and no region_names.*Run the sweep again"):
+        SweepResult.load(out)

@@ -1,10 +1,11 @@
 # Engine comparison: steered points against native targets
 
-We ran every v3 scenario of the repository on both engines of
-`run_scenario`: `engine="old"`, which steers each agent to a point in one
-region, and `engine="native"`, which routes agents to JuPedSim 2.0 targets.
-This is the comparison the maintainer reads before the native engine
-becomes the only one.
+From commit `3776110` up to `80aea1b`, `run_scenario` had two engines,
+chosen with an `engine` argument: `engine="old"`, which steered each agent
+to a point in one region, and `engine="native"`, which routed agents to
+JuPedSim 2.0 targets. We ran every v3 scenario of the repository on both;
+the maintainer read this comparison before the native engine became the
+only one (commit `d7259cd`).
 
 ## What we compared and how
 
@@ -100,7 +101,7 @@ set.
 
 In the first comparison native seed 45 of `waiting-stage-corridor`
 failed at set-up; with the retry of the placement it sets up and
-completes (see "Unexplained"). With the current model all four runs of
+completes (see "Explained after a closer look"). With the current model all four runs of
 `faster-is-slower` complete on both engines.
 
 ## Native only
@@ -211,8 +212,6 @@ The native engine tries at most 8 positions per step for such an arrival
   same order of rates as before, so we still read this as a property of the
   model at this door.
 
-## Unexplained
-
 - **Start-area placement fails on some seeds, on both engines.** Both
   engines place the initial agents of a start area with the same call,
   one random try of JuPedSim's `distribute_by_number`, seeded differently
@@ -228,6 +227,9 @@ The native engine tries at most 8 positions per step for such an arrival
   set-ups still fail on such seeds. The example's start area is now
   1.8 m × 1.2 m; placement of its initial agents succeeds on 200 of 200
   seeds (42–241) on both engines.
+
+## Unexplained
+
 - **Held agents jitter at their hold point, on both engines.** While an agent waits at a
   hold point its position changes very little over 0.5 s, but it moves back
   and forth by a small distance every time step. The median of the per-step speed over the
