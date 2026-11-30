@@ -481,7 +481,7 @@ start areas.
      - array
      - no
      - The profiles the area mixes: ``{"profile": id, "share": x}`` with
-       a positive share; at least one.
+       a positive share; at least one, each profile once.
    * - ``premovement``
      - object
      - no

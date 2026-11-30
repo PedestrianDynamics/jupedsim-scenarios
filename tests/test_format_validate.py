@@ -35,6 +35,7 @@ EXPECTED_PATH = {
     "profile_radius_zero": "agent_profiles.adult.radius.mean",
     "default_speed_zero": "model.agent_defaults.desired_speed",
     "profiles_empty": "start_areas.hall.profiles",
+    "profile_listed_twice": "start_areas.hall.profiles[1].profile",
 }
 
 # Rejected by the validator only: the schema cannot express them.
@@ -45,6 +46,7 @@ CROSS_REFERENCE_ONLY = {
     "exit_inside_route",
     "not_finite",
     "premovement_uniform_reversed",
+    "profile_listed_twice",
     "region_id_clash",
     "target_id_clash",
     "window_after_max_time",

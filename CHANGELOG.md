@@ -56,7 +56,7 @@ scenario and seed give other results than before; see "Changed".
   a route, and an arrival window starts before `simulation.max_time`. A
   radius or desired speed, in `model.agent_defaults` or as the mean of a
   profile, must be above 0, and a start area's `profiles` lists at least
-  one profile.
+  one profile, each once.
 - `CollisionFreeSpeedModel` (`CollisionFreeSpeedModelV2` in 0.11.0)
   takes the per-agent field `neighbor_repulsion_anisotropy` of JuPedSim
   2.0. Without a value the library uses 0, the isotropic repulsion of

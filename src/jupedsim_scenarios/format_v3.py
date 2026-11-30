@@ -513,12 +513,22 @@ def _check_placements(data: dict, regions: set, floors: dict) -> None:
             _check_placed(item, regions, floors, _join(section, name))
 
 
+def _check_area_profiles(items: list, profiles: dict, path: str) -> None:
+    """Each profile of a start area is known and listed once."""
+    seen: dict[str, int] = {}
+    for i, item in enumerate(items):
+        name, item_path = item["profile"], f"{path}.profiles[{i}].profile"
+        _check_reference(name, profiles, item_path, "profile")
+        if name in seen:
+            raise _fail(item_path, f"profile '{name}' is already listed at profiles[{seen[name]}]")
+        seen[name] = i
+
+
 def _check_start_area_references(data: dict) -> None:
     profiles, routes = data.get("agent_profiles", {}), data.get("routes", {})
     for name, area in data["start_areas"].items():
         path = _join("start_areas", name)
-        for i, item in enumerate(area.get("profiles", [])):
-            _check_reference(item["profile"], profiles, f"{path}.profiles[{i}].profile", "profile")
+        _check_area_profiles(area.get("profiles", []), profiles, path)
         for i, item in enumerate(area.get("routes", [])):
             _check_reference(item["route"], routes, f"{path}.routes[{i}].route", "route")
         if "routes" not in area and not data.get("exits"):
