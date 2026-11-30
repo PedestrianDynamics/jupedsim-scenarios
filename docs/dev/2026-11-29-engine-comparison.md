@@ -270,5 +270,32 @@ exit, is 5.65 agents/s on the old engine and 8.90 on the native one
 (10–90 % of the agents), and already 7.59 against 11.62 across the edge of
 the start area. Near the exit the native agents spread wider (standard
 deviation of y beyond x = 25 m 2.45 m against 1.67 m), which fits
-difference 1 as in the corridor scenarios; we have not measured more and
-this scenario is not in the tables above.
+difference 1 as in the corridor scenarios. This scenario is not in the
+tables above.
+
+Measured after the comparison, at commit `ca81ef9` (thin target areas
+widened, throughput limits met on average), native engine only, seed 42,
+the same room and start area, 500 agents, the outflow over 10–90 % of
+the agents:
+
+| exit | evacuation | outflow |
+|---|---|---|
+| exit area 4 m × 1 m in the wall | 65.17 s | 9.28 agents/s (2.3 per metre) |
+| exit area 4 m × 2 m in the wall | 67.13 s | 8.97 agents/s |
+| 4 m door with a 2 m passage, exit area 0.5 m deep at its end | 101.91 s | 5.55 agents/s (1.39 per metre) |
+
+The 4 m × 1 m exit on `main` before this change (`d5a3dcf`, steered
+points, same JuPedSim) evacuates in 92.27 s at 6.20 agents/s. Making the
+exit area deeper does not raise the flow, and a door with a passage
+lowers it below `main`'s; we have not isolated why the open-room exit
+lets more agents through than `main`, beyond the flow being higher
+already upstream (see above).
+
+Thin exit areas are now widened for JuPedSim (see the format page,
+`exits`). Three scenarios of the tables have such an exit, and their
+native means on the four seeds of the tables changed at that commit:
+`faster-is-slower` (exit 0.3 m deep) 43.30 s to 41.43 s, +7.2 % against
+the old engine's 38.66 s (on seeds 42–61 41.50 s to 41.11 s, +5.4 %
+against 38.99 s); `waiting-stage-corridor` (0.5 m) 20.93 s to 20.42 s,
+−2.4 % against 20.92 s; `issue_15_narrow_exit` (0.05 m, radius 0.08 m)
+20.09 s to 19.28 s, −3.6 % against 19.99 s.

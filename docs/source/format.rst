@@ -747,10 +747,21 @@ before. ``docs/dev/2026-11-29-engine-comparison.md`` in the repository
 compares the two ways of routing, both on JuPedSim 2.0, on the scenarios
 of the repository with four seeds each: apart from the faster-is-slower
 example (+12.0 % in mean evacuation time on four seeds, +6.4 % on
-twenty), every scenario differs by less than 10 %. Each of those
+twenty; +7.2 % on four seeds since thin exit areas are widened, see
+``exits``), every scenario differs by less than 10 %. Each of those
 scenarios has one exit, no throughput limit and no closed route, so the
 comparison does not show how exit choice by travel time, the queue at a
 throughput limit or closed routes change results.
+
+One larger difference was measured after the comparison: a 500-agent
+room with a 4 m exit area set directly into its wall evacuates in 65 s,
+against 92 s before, about 30 % faster (9.3 agents/s, 2.3 per metre of
+exit width, against 6.2 agents/s). An exit area in the wall of an open
+room lets agents leave along its whole exposed edge; we have not
+isolated how much of the difference comes from that. When the flow
+through an opening matters, model the door as a gap in the wall with the
+exit area behind it (the same 4 m opening with a 2 m passage gives 5.5
+agents/s and 102 s), or set ``max_throughput``.
 
 .. _format-what-runs:
 
