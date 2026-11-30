@@ -247,9 +247,15 @@ CORRIDOR = "examples/assets/waiting-stage-corridor/scenario.json"
 CORRIDOR_AREA = "jps-distributions_0"
 
 
+TIGHT_AREA = [[0.5, 0.4], [2.0, 0.4], [2.0, 1.6], [0.5, 1.6]]
+
+
 def _corridor_document():
+    """The corridor example with a start area where one random try often falls short."""
     with open(CORRIDOR) as file:
-        return json.load(file)
+        data = json.load(file)
+    data["start_areas"][CORRIDOR_AREA]["boundary"] = TIGHT_AREA
+    return data
 
 
 @pytest.mark.parametrize("seed", range(42, 142))
@@ -259,13 +265,13 @@ def test_a_tight_start_area_is_filled_for_every_seed(seed):
 
 def test_a_start_area_too_small_for_its_agents_names_the_counts():
     data = _corridor_document()
-    data["start_areas"][CORRIDOR_AREA]["initial"]["number"] = 9
+    data["start_areas"][CORRIDOR_AREA]["initial"]["number"] = 15
 
     with pytest.raises(ScenarioFormatError) as caught:
         Engine(data, seed=42, dt=None, writer=None)
 
     assert caught.value.path == f"start_areas.{CORRIDOR_AREA}"
-    assert re.search(r"only \d of 9 agents could be placed", str(caught.value))
+    assert re.search(r"only \d+ of 15 agents could be placed", str(caught.value))
     assert "enlarge the start area" in str(caught.value)
 
 
