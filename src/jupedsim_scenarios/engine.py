@@ -8,7 +8,10 @@ A closed route, one that does not end in an exit, starts again at its
 first target, so its agents go round until ``max_time``.
 
 A waypoint with a waiting time or a throughput limit holds the agent
-before it goes on (see :mod:`jupedsim_scenarios.behaviours`). An exit with
+before it goes on (see :mod:`jupedsim_scenarios.behaviours`). JuPedSim
+reports a waypoint reached at the edge of its area; the engine steers the
+agent to a point inside, and its wait starts once it stands inside the
+area as drawn, or at once if no agent can stand there. An exit with
 a throughput limit gets a gate, an unnamed waypoint over its areas: the
 route to the exit leads to the gate, and an agent the gate lets through
 is removed at once, recorded as leaving through the exit. Walking on into
@@ -32,6 +35,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import jupedsim as jps
+import shapely
 from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
@@ -39,7 +43,7 @@ from .agents import StartArea, checked_model, initial_number, stream_seed
 from .arrivals import Arrivals
 from .behaviours import Holds
 from .format_v3 import ScenarioFormatError
-from .geometry import build_geometry, region_heights, target_area_boundaries
+from .geometry import build_geometry, region_heights, target_area_boundaries, too_thin
 from .model import _build_model
 from .speed import Speeds
 
@@ -117,6 +121,7 @@ class Engine:
         # Agents a gate let through: JuPedSim id to the exit they leave by.
         self._leaving: dict[int, str] = {}
         self._standoff = _standoff(data)
+        self._drawn = self._drawn_areas()
         self._add_targets()
         self._speeds = Speeds(data, self._built, self.simulation)
         self._agents: dict[int, _Agent] = {}
@@ -142,6 +147,20 @@ class Engine:
         for name, spec in self._data.get("waypoints", {}).items():
             if name in used:
                 self._add_target(f"waypoints.{name}", name, jps.Waypoint(self._areas(spec)))
+
+    def _drawn_areas(self) -> dict[str, dict[str, Any]]:
+        """Per waiting waypoint and region, the union of its areas as drawn."""
+        drawn: dict[str, dict[str, Any]] = {}
+        for name, spec in self._data.get("waypoints", {}).items():
+            if not self._holds.waits(name):
+                continue
+            by_region: dict[str, list] = {}
+            for area in spec["areas"]:
+                by_region.setdefault(area["region"], []).append(Polygon(area["boundary"]))
+            drawn[name] = {region: unary_union(areas) for region, areas in by_region.items()}
+        for areas in drawn.values():
+            shapely.prepare(list(areas.values()))
+        return drawn
 
     def _areas(self, spec: dict) -> list:
         """The (area, region) pairs of a target, thin areas widened for JuPedSim."""
@@ -267,6 +286,7 @@ class Engine:
             self._evacuated += 1
         for record in self.simulation.reached_targets():
             self._arrive(record)
+        self._start_waits()
         for agent_id in self._holds.released(self.time):
             self._release(agent_id)
         if self.time < self._max_time:
@@ -288,22 +308,47 @@ class Engine:
         self._advance(record.agent_id, agent)
 
     def _wait(self, record, agent: _Agent) -> None:
-        """Start the wait and steer the agent into the area it entered."""
+        """Draw the wait and steer the agent into the area it reached."""
         region = self._built.region_ids[record.location.region_id]
-        room = self._room(agent.current, region, record.location, agent.radius)
-        point = self._holds.wait(record.agent_id, agent.local_id, agent.current, room, record.time)
+        area = self._nearest_area(agent.current, region, record.location)
+        room = self._room(area, region, agent.radius)
+        point = self._holds.wait(record.agent_id, agent.local_id, agent.current, room)
+        if point is None or self._too_thin(area):
+            # No agent stands inside the area as drawn: the wait starts now.
+            self._holds.begin(record.agent_id, record.time)
         if point is None:
             self._steer(record.agent_id, record.location)  # the area is too narrow for it
             return
         self._steer(record.agent_id, self._built.regions[region].at(*point))
 
-    def _room(self, name: str, region: str, location, radius: float):
-        """Where in the target's nearest area in ``region`` the agent can stand."""
+    def _nearest_area(self, name: str, region: str, location) -> dict:
+        """The waypoint's area in ``region`` nearest to ``location``."""
         here = Point(location.x, location.y)
         areas = [a for a in self._data["waypoints"][name]["areas"] if a["region"] == region]
-        area = min(areas, key=lambda a: Polygon(a["boundary"]).distance(here))
+        return min(areas, key=lambda a: Polygon(a["boundary"]).distance(here))
+
+    def _room(self, area: dict, region: str, radius: float):
+        """Where in ``area`` the agent can stand."""
         walkable = Polygon(area["boundary"]).intersection(self._built.polygon(region))
         return walkable.buffer(-radius)
+
+    def _too_thin(self, area: dict) -> bool:
+        """True if JuPedSim gets ``area`` widened: no agent stands inside it."""
+        cell = jps.FloorfieldOptions().cell_size
+        region = self._built.polygon(area["region"])
+        return too_thin(area["boundary"], region, self._standoff, cell)
+
+    def _start_waits(self) -> None:
+        """Start the wait of agents now inside their waypoint's area as drawn."""
+        for agent_id in self._holds.entering:
+            if self._inside(agent_id):
+                self._holds.begin(agent_id, self.time)
+
+    def _inside(self, agent_id: int) -> bool:
+        location = self.simulation.agent(agent_id).location
+        region = self._built.region_ids[location.region_id]
+        drawn = self._drawn[self._agents[agent_id].current].get(region)
+        return drawn is not None and bool(shapely.contains_xy(drawn, location.x, location.y))
 
     def _steer(self, agent_id: int, location) -> None:
         self.simulation.agent(agent_id).reroute(steer_to=location)

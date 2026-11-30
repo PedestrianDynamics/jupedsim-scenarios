@@ -73,6 +73,14 @@ if _COOKBOOK_FILES_DEST.exists():
     shutil.rmtree(_COOKBOOK_FILES_DEST)
 shutil.copytree(_COOKBOOK_FILES_SRC, _COOKBOOK_FILES_DEST)
 
+# Publish the JSON Schema at its $id, <site>/schemas/scenario/v3.json.
+# Single source of truth is the file the package ships.
+_SCHEMA_SRC = _HERE.parent.parent / "src" / "jupedsim_scenarios" / "schema" / "scenario-v3.json"
+_SCHEMA_SITE = _HERE / "_schema_site"
+_SCHEMA_DEST = _SCHEMA_SITE / "schemas" / "scenario" / "v3.json"
+_SCHEMA_DEST.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(_SCHEMA_SRC, _SCHEMA_DEST)
+
 # ---------------------------------------------------------------------------
 # General configuration
 # ---------------------------------------------------------------------------
@@ -154,6 +162,7 @@ myst_enable_extensions = [
 
 html_theme = "sphinx_book_theme"
 html_static_path = ["_static"]
+html_extra_path = ["_schema_site"]
 html_css_files = ["css/custom.css"]
 html_logo = "_static/jupedsim.svg"
 html_context = {"default_mode": "light"}

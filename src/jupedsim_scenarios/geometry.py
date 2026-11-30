@@ -157,14 +157,22 @@ def target_area_boundaries(
     it only as far as the first wall, so every point it gains lies on a
     straight walkable line from the area along that direction.
     """
+    if not too_thin(boundary, region, standoff, cell):
+        return [boundary]
+    walkable = Polygon(boundary).intersection(region)
+    grown = _thicken(walkable, region, standoff + cell / 2)
+    return [[list(point) for point in piece.exterior.coords[:-1]] for piece in _polygons(grown)]
+
+
+def too_thin(boundary: list, region: Polygon, standoff: float, cell: float) -> bool:
+    """True if JuPedSim gets a target area widened: its part in ``region`` is
+    less than ``standoff + cell / 2`` deep and no floor-field cell centred in
+    it lies where an agent can stand (see :func:`target_area_boundaries`)."""
     depth = standoff + cell / 2
     walkable = Polygon(boundary).intersection(region)
     if walkable.is_empty or not walkable.buffer(-depth / 2).is_empty:
-        return [boundary]
-    if _reachable(walkable, region, standoff, cell):
-        return [boundary]
-    grown = _thicken(walkable, region, depth)
-    return [[list(point) for point in piece.exterior.coords[:-1]] for piece in _polygons(grown)]
+        return False
+    return not _reachable(walkable, region, standoff, cell)
 
 
 def _reachable(walkable, region: Polygon, standoff: float, cell: float) -> bool:

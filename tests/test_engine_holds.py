@@ -30,8 +30,10 @@ def _name(target):
 class _Log:
     """What happened to every agent, by run-local id, while the engine ran."""
 
-    def __init__(self):
+    def __init__(self, area=None):
         self.reached = defaultdict(list)  # local id -> [(target name, time)]
+        self.area = area  # the drawn area of the waiting waypoint, if any
+        self.held_inside = defaultdict(list)  # local id -> [time] held inside ``area``
         self.heads = defaultdict(list)  # local id -> [(target name, time)] on each change
         self.removed = []  # [(local id, time)] in order
         self.gate_arrivals = []  # local ids reaching an unnamed target, in order
@@ -45,6 +47,7 @@ class _Log:
             self._reached(engine.agent_ids[record.agent_id], record)
         for agent in sim.agents():
             self._heads(engine.agent_ids[agent.id], _name(agent.current_target), engine.time)
+            self._held_inside(engine.agent_ids[agent.id], agent, engine.time)
 
     def _reached(self, local, record):
         if not hasattr(record.target, "description"):
@@ -57,14 +60,25 @@ class _Log:
         if not self.heads[local] or self.heads[local][-1][0] != name:
             self.heads[local].append((name, time))
 
+    def _held_inside(self, local, agent, time):
+        # Held agents are steered to a location, which has no name.
+        if self.area is None or _name(agent.current_target) is not None:
+            return
+        if self.area.contains(Point(agent.location.xy)):
+            self.held_inside[local].append(time)
+
+    def entered(self, local, reached):
+        """First time at or after ``reached`` the held agent stood inside ``area``."""
+        return min(time for time in self.held_inside[local] if time >= reached)
+
     def departures(self, local, target):
         """Times at which the agent turned to ``target``."""
         return [time for name, time in self.heads[local] if name == target]
 
 
-def _drive(data, on_step=None):
+def _drive(data, on_step=None, area=None):
     engine = Engine(data, seed=None, dt=None, writer=None)
-    log = _Log()
+    log = _Log(area)
     log.record(engine)
     while not engine.finished:
         engine.step()
@@ -106,15 +120,16 @@ def _measured_waits(seed, spec):
     data = read_valid("waiting_corridor")
     data["simulation"]["seed"] = seed
     data["waypoints"]["desk"]["waiting_time"] = spec
+    desk = Polygon(data["waypoints"]["desk"]["areas"][0]["boundary"])
 
-    engine, log = _drive(data)
+    engine, log = _drive(data, area=desk)
 
     waits = {}
     for local in engine.agent_ids.values():
         [(name, arrived)] = log.reached[local][:1]
         assert name == "desk"
         [left] = log.departures(local, "main")
-        waits[local] = left - arrived
+        waits[local] = left - log.entered(local, arrived)
     return waits
 
 
@@ -132,6 +147,22 @@ def test_gaussian_waits_are_the_sampled_ones():
             assert wait == pytest.approx(expected[local], abs=2 * DT)
         measured[seed] = waits
     assert measured[1] != pytest.approx(measured[2], abs=0.1)
+
+
+def test_a_wait_starts_once_the_agent_is_inside_the_area():
+    data, desk = _offset_desk(3)
+
+    engine, log = _drive(data, area=desk)
+
+    delays = []
+    for local in engine.agent_ids.values():
+        [(name, reached)] = log.reached[local][:1]
+        entered = log.entered(local, reached)
+        [left] = log.departures(local, "main")
+        assert left - entered == pytest.approx(5.0, abs=DT)
+        delays.append(entered - reached)
+    assert min(delays) >= 0
+    assert max(delays) > 0.5
 
 
 def test_a_crowded_waiting_waypoint_lets_every_agent_wait_and_leave():
@@ -310,3 +341,29 @@ def test_agents_still_held_at_max_time_count_as_remaining():
     assert result.total_agents == 10
     assert result.agents_remaining > 0
     assert result.agents_evacuated + result.agents_remaining == result.total_agents
+
+
+def _offset_desk(number):
+    """The waiting corridor with the desk's edge off JuPedSim's 0.2 m
+    floor-field lattice: agents reach the waypoint before they stand
+    inside it as drawn."""
+    data = read_valid("waiting_corridor")
+    boundary = _rect(9.05, 1, 11.05, 4)
+    data["waypoints"]["desk"]["areas"][0]["boundary"] = boundary
+    data["start_areas"]["hall"]["initial"]["number"] = number
+    return data, Polygon(boundary)
+
+
+def test_agents_not_yet_inside_at_max_time_count_as_remaining():
+    # Agent 2 reaches the desk at 6.46 s and stands inside it at 7.22 s.
+    data, _ = _offset_desk(3)
+    data["simulation"]["max_time"] = 7.0
+
+    engine, log = _drive(copy.deepcopy(data))
+    result = run_scenario(Scenario(data))
+
+    assert all(log.reached[local] for local in engine.agent_ids.values())
+    assert [engine.agent_ids[agent] for agent in engine._holds.entering] == [2]
+    assert result.metrics["status"] == "timeout"
+    assert result.agents_evacuated == 0
+    assert result.agents_remaining == 3

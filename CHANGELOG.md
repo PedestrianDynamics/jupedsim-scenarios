@@ -7,9 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-The library now runs on JuPedSim 2.0 and no longer on JuPedSim 1.4. This
-prepares moving it into JuPedSim. The core installs with `jupedsim`,
-`shapely`, `numpy` and `joblib` only.
+The library now runs on JuPedSim 2.0 and no longer on JuPedSim 1.4. It
+stays a separate package built on JuPedSim. The core installs with
+`jupedsim`, `shapely`, `numpy` and `joblib` only.
 
 Scenarios are now files of the scenario format version 3, one
 `scenario.json` described in `docs/source/format.rst`. Files of the
@@ -29,7 +29,7 @@ scenario and seed give other results than before; see "Changed".
   profiles, routes, and an `editor` object the library ignores and
   keeps. The reference page is `docs/source/format.rst`.
 - A JSON Schema for the format, `jupedsim_scenarios/schema/scenario-v3.json`,
-  with the `$id` `https://www.jupedsim.org/schemas/scenario/v3.json`.
+  with the `$id` `https://scenarios.jupedsim.org/schemas/scenario/v3.json`.
 - `validate(document)` checks a document in Python and raises
   `ScenarioFormatError` with the path of the first entry that breaks a
   rule, for example `start_areas.office.initial.number`.
@@ -114,9 +114,11 @@ scenario and seed give other results than before; see "Changed".
   from walls. Agents then arrive up to that depth before the drawn edge:
   one created in that band of a thin exit leaves at once. Plots and
   checks use the area as drawn.
-- A wait starts when the agent enters the waypoint; the agent then
-  stands at a point inside the area until its time is up. Gaussian
-  waits are drawn per agent and visit, with a floor of 0.1 s.
+- An agent that reaches a waiting waypoint walks to a point inside the
+  area, and its wait starts once it stands inside the area as drawn;
+  it stays at that point until its time is up. At a thin area no agent
+  can stand inside, the wait starts on arrival. Gaussian waits are
+  drawn per agent and visit, with a floor of 0.1 s.
 - A throughput limit queues agents first in, first out and lets them
   through on a schedule of one every `1 / max_throughput` seconds,
   shared across the target's areas, so the limit is met on average, also
