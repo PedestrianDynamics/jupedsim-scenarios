@@ -8,64 +8,15 @@ one section of the format. Anything the engine cannot express raises
 
 from __future__ import annotations
 
-import math
 from typing import Any
 
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
-from .agent_parameters import PER_AGENT_FIELDS
 from .format_v3 import ScenarioFormatError, validate
+from .model import ENGINE_MODEL_NAMES, _translate_model, model_keys  # noqa: F401
+from .population import PROFILE_FIELDS, _complete_profile, _percentages
 
-# v3 names a model by its JuPedSim 2.0 class; the engine's JSON still uses
-# the names of the earlier library versions.
-ENGINE_MODEL_NAMES = {
-    "CollisionFreeSpeedModelTordeux2016": "CollisionFreeSpeedModel",
-    "CollisionFreeSpeedModel": "CollisionFreeSpeedModelV2",
-    "MotivationCollisionFreeSpeedModel": "CollisionFreeSpeedModelV3",
-    "GeneralizedCentrifugalForceModel": "GeneralizedCentrifugalForceModel",
-    "SocialForceModel": "SocialForceModel",
-    "AnticipationVelocityModel": "AnticipationVelocityModel",
-    "WarpDriverModel": "WarpDriverModel",
-}
-
-
-def _prefixed(prefix: str, names: tuple[str, ...]) -> dict[str, str]:
-    return {name: f"{prefix}{name}" for name in names}
-
-
-# Model-level parameters (not per agent): v3 name -> settings key.
-_MODEL_LEVEL_KEYS: dict[str, dict[str, str]] = {
-    "CollisionFreeSpeedModel": {
-        "strength_neighbor_repulsion": "strength_neighbor_repulsion",
-        "range_neighbor_repulsion": "range_neighbor_repulsion",
-    },
-    "GeneralizedCentrifugalForceModel": _prefixed(
-        "gcfm_",
-        (
-            "strength_neighbor_repulsion",
-            "strength_geometry_repulsion",
-            "max_neighbor_interaction_distance",
-            "max_geometry_interaction_distance",
-            "max_neighbor_repulsion_force",
-            "max_geometry_repulsion_force",
-        ),
-    ),
-    "SocialForceModel": _prefixed("sfm_", ("body_force", "friction")),
-    "WarpDriverModel": _prefixed(
-        "wd_",
-        (
-            "time_horizon",
-            "step_size",
-            "sigma",
-            "time_uncertainty",
-            "velocity_uncertainty_x",
-            "velocity_uncertainty_y",
-        ),
-    ),
-}
-
-PROFILE_FIELDS = ("radius", "desired_speed")
 # Engine id prefix per section; the engine routes by these prefixes.
 _ID_PREFIXES = {
     "start_areas": "jps-distributions_",
@@ -139,46 +90,6 @@ def _target_polygon(path: str, areas: list[dict]) -> list[list[float]]:
 
 
 # --- model and simulation settings -----------------------------------------
-
-
-def model_keys(engine_type: str) -> dict[str, str]:
-    agent_keys = {
-        field: keys[0] for field, (keys, _) in PER_AGENT_FIELDS.get(engine_type, {}).items()
-    }
-    return {**agent_keys, **_MODEL_LEVEL_KEYS.get(engine_type, {})}
-
-
-def model_section(engine_type: str, name: str) -> str | None:
-    """The ``model`` section a v3 parameter name belongs to, or None if unknown."""
-    if name in PER_AGENT_FIELDS.get(engine_type, {}) or name in PROFILE_FIELDS:
-        return "agent_defaults"
-    if name in _MODEL_LEVEL_KEYS.get(engine_type, {}):
-        return "parameters"
-    return None
-
-
-def _translate_model(data: dict) -> dict[str, Any]:
-    model = data["model"]
-    engine_type = ENGINE_MODEL_NAMES[model["type"]]
-    known = model_keys(engine_type)
-    params: dict[str, Any] = {}
-    for section in ("parameters", "agent_defaults"):
-        for name, value in model.get(section, {}).items():
-            _check_model_section(model["type"], engine_type, section, name)
-            if name in PROFILE_FIELDS:
-                continue
-            params[known[name]] = value
-    return {"model_type": engine_type, **params}
-
-
-def _check_model_section(model_type: str, engine_type: str, section: str, name: str) -> None:
-    path = f"model.{section}.{name}"
-    home = model_section(engine_type, name)
-    if home is None:
-        raise _fail(path, f"not a parameter of {model_type}")
-    if home != section:
-        kind = "a per-agent field" if home == "agent_defaults" else "a model-level parameter"
-        raise _fail(path, f"is {kind} of {model_type}; it belongs under model.{home}")
 
 
 def _translate_simulation(data: dict) -> dict[str, Any]:
@@ -303,36 +214,6 @@ def _translate_profiles(data: dict, ids: Ids) -> dict[str, dict]:
                 )
         profiles[ids["profiles", name]] = _complete_profile(name, profile, data["model"])
     return profiles
-
-
-def _distribution(spec: dict) -> dict:
-    """The keys the engine reads from a sampled distribution."""
-    return {key: spec[key] for key in ("distribution", "mean", "std") if key in spec}
-
-
-def _complete_profile(name: str, profile: dict, model: dict) -> dict:
-    """The profile with radius and desired speed; gaps come from agent_defaults."""
-    defaults = model.get("agent_defaults", {})
-    complete = {}
-    for field in PROFILE_FIELDS:
-        if field in profile:
-            complete[field] = _distribution(profile[field])
-        elif field in defaults:
-            complete[field] = {"distribution": "constant", "mean": defaults[field]}
-        else:
-            raise _fail(f"agent_profiles.{name}", f"{field} is missing and has no agent default")
-    return complete
-
-
-def _percentages(shares: list[float]) -> list[int]:
-    """Whole percentages totalling 100, by largest remainder."""
-    total = sum(shares)
-    exact = [share / total * 100 for share in shares]
-    floors = [math.floor(value + 1e-9) for value in exact]
-    order = sorted(range(len(shares)), key=lambda i: (floors[i] - exact[i], i))
-    for i in order[: 100 - sum(floors)]:
-        floors[i] += 1
-    return floors
 
 
 def _translate_mix(path: str, profiles: list[dict], ids: Ids) -> list[dict]:

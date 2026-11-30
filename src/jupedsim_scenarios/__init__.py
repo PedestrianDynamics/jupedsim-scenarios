@@ -14,6 +14,8 @@ from .population import (
     PopulationMixError,
     allocate_counts,
     load_population_presets,
+    sample_flow_arrival,
+    sample_flow_arrival_with_profile,
 )
 from .runner import (
     CapacityError,
@@ -24,7 +26,6 @@ from .runner import (
     run_scenario,
     save_scenario,
 )
-from .simulation_init import sample_flow_arrival, sample_flow_arrival_with_profile
 from .sweep import SweepResult, Trial, run_sweep, run_sweep_from_factory
 
 

@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING
 
 from .agents import _sampling_params
 from .geometry import area_of
-from .simulation_init import _get_max_agent_radius
+from .population import _get_max_agent_radius
 
 if TYPE_CHECKING:
     from .runner import Scenario

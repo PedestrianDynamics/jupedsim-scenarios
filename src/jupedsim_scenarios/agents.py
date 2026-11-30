@@ -27,26 +27,28 @@ import numpy as np
 from jupedsim.distributions import AgentNumberError
 from shapely.geometry import Polygon
 
-from .agent_parameters import FIELD_BOUNDS, OVERRIDES_KEY, Bound, _bound_problem
-from .engine_input import (
-    ENGINE_MODEL_NAMES,
-    PROFILE_FIELDS,
-    _complete_profile,
-    _percentages,
-    model_section,
+from .agent_parameters import (
+    FIELD_BOUNDS,
+    OVERRIDES_KEY,
+    Bound,
+    _bound_problem,
+    create_agent_state,
 )
 from .format_v3 import ScenarioFormatError
 from .geometry import BuiltGeometry, area_of
-from .population import GROUPS_KEY, resolve_groups
-from .premovement import sample_premovement
-from .simulation_init import (
-    _distribute_positions_by_number,
-    _distribute_positions_until_filled,
+from .model import ENGINE_MODEL_NAMES, model_section
+from .placement import _distribute_positions_by_number, _distribute_positions_until_filled
+from .population import (
+    GROUPS_KEY,
+    PROFILE_FIELDS,
+    _complete_profile,
     _get_max_agent_radius,
+    _percentages,
     _sample_agent_values_with_profiles,
-    create_agent_state,
+    resolve_groups,
     sample_flow_arrival_with_profile,
 )
+from .premovement import sample_premovement
 
 # Candidate positions a non-strict arrival tries per step.
 _TRIES = 8

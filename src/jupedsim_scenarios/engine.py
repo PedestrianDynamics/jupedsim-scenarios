@@ -38,10 +38,9 @@ from shapely.ops import unary_union
 from .agents import StartArea, check_agent_fields, initial_number, stream_seed
 from .arrivals import Arrivals
 from .behaviours import Holds
-from .engine_input import _translate_model
 from .format_v3 import ScenarioFormatError, validate
 from .geometry import build_geometry
-from .runner import _build_model
+from .model import _build_model, _translate_model
 from .speed import Speeds
 
 

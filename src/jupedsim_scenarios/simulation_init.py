@@ -16,17 +16,22 @@ import shapely
 from shapely.geometry import Point, Polygon
 
 from .agent_parameters import (
-    _AVM_AGENT_DEFAULTS,
-    _V3_AGENT_DEFAULTS,
     OVERRIDES_KEY,
-    PER_AGENT_FIELDS,
-    active_overrides,
+    create_agent_state,
     validate_agent_parameters,
 )
-from .population import (
+from .placement import (
+    _distribute_positions_by_number,
+    _distribute_positions_until_filled,
+)
+from .population import (  # noqa: F401  (some re-exported until this module goes)
     GROUPS_KEY,
-    allocate_counts,
+    _get_max_agent_radius,
+    _sample_agent_values_with_profiles,
+    _sample_flat_values,
     attach_population_groups,
+    sample_flow_arrival,
+    sample_flow_arrival_with_profile,
     validate_population,
 )
 from .premovement import sample_with_presets
@@ -67,113 +72,6 @@ def install_if_missing(pip_name: str, import_name: str | None = None):
         logger.info(f"{pip_name} already installed.")
 
 
-def _first_set(global_params, names, default):
-    """Return the first attribute in ``names`` present on ``global_params``."""
-    for name in names:
-        value = getattr(global_params, name, None)
-        if value is not None:
-            return value
-    return default
-
-
-def create_agent_state(model_type: str, params: dict, global_params=None):
-    """Create the per-agent model state for the scenario's model type.
-
-    ``model_type`` is the name used in the scenario JSON; the JuPedSim class
-    behind it is chosen here.
-    """
-    radius = params.get("radius", 0.2)
-
-    if model_type == "CollisionFreeSpeedModel":
-        csm_params = {
-            "radius": radius,
-            "desired_speed": params.get("v0", 1.2),
-            "time_gap": getattr(global_params, "csm_time_gap", 1.0),
-        }
-        csm_params.update(active_overrides(params, model_type))
-        return jps.CollisionFreeSpeedModelTordeux2016State(**csm_params)
-
-    elif model_type == "CollisionFreeSpeedModelV2":
-        v2_params = {
-            "radius": radius,
-            "desired_speed": params.get("v0", 1.2),
-            "time_gap": getattr(global_params, "time_gap", 1.0),
-        }
-        for field, (keys, default) in PER_AGENT_FIELDS[model_type].items():
-            if field != "time_gap":
-                v2_params[field] = _first_set(global_params, keys, default)
-        v2_params.update(active_overrides(params, model_type))
-        return jps.CollisionFreeSpeedModelState(**v2_params)
-
-    elif model_type == "CollisionFreeSpeedModelV3":
-        v3_params = {"radius": radius, "desired_speed": params.get("v0", 1.2)}
-        for field, default in _V3_AGENT_DEFAULTS.items():
-            v3_params[field] = getattr(global_params, f"v3_{field}", default)
-        v3_params.update(active_overrides(params, model_type))
-        return jps.MotivationCollisionFreeSpeedModelState(**v3_params)
-
-    elif model_type == "WarpDriverModel":
-        return jps.WarpDriverModelState(
-            radius=radius, desired_speed=params.get("v0", 1.2)
-        )
-
-    elif model_type == "GeneralizedCentrifugalForceModel":
-        gcfm_params = {
-            "desired_speed": params.get("v0", 1.2),
-            "mass": getattr(global_params, "mass", 80.0) if global_params else 80.0,
-            "tau": getattr(global_params, "tau", 0.5) if global_params else 0.5,
-            "a_v": getattr(global_params, "a_v", 1.0) if global_params else 1.0,
-            "a_min": getattr(global_params, "a_min", 0.2) if global_params else 0.2,
-            "b_min": getattr(global_params, "b_min", 0.2) if global_params else 0.2,
-            "b_max": getattr(global_params, "b_max", 0.4) if global_params else 0.4,
-        }
-        gcfm_params.update(active_overrides(params, model_type))
-        return jps.GeneralizedCentrifugalForceModelState(**gcfm_params)
-
-    elif model_type == "SocialForceModel":
-        sfm_params = {"radius": radius}
-        sfm_params["desired_speed"] = params.get("v0", 0.8)
-        sfm_params["reaction_time"] = (
-            getattr(global_params, "relaxation_time", 0.5) if global_params else 0.5
-        )
-        sfm_params["agent_scale"] = (
-            getattr(global_params, "agent_strength", 2000) if global_params else 2000
-        )
-        sfm_params["force_distance"] = (
-            getattr(global_params, "agent_range", 0.08) if global_params else 0.08
-        )
-        sfm_params["mass"] = (
-            getattr(global_params, "mass", 80.0) if global_params else 80.0
-        )
-        sfm_params["obstacle_scale"] = (
-            getattr(global_params, "sfm_obstacle_scale", 2000)
-            if global_params
-            else 2000
-        )
-        sfm_params.update(active_overrides(params, model_type))
-        return jps.SocialForceModelState(**sfm_params)
-
-    elif model_type == "AnticipationVelocityModel":
-        avm_params = {"radius": radius, "desired_speed": params.get("v0", 1.2)}
-        for field, default in _AVM_AGENT_DEFAULTS.items():
-            avm_params[field] = getattr(global_params, f"avm_{field}", default)
-        # JuPedSim names win over the app's T / s0 spellings.
-        avm_params["anticipation_time"] = _first_set(
-            global_params, ("anticipation_time", "T"), 1.0
-        )
-        avm_params["reaction_time"] = _first_set(
-            global_params, ("reaction_time", "s0"), 0.3
-        )
-        avm_params.update(active_overrides(params, model_type))
-        return jps.AnticipationVelocityModelState(**avm_params)
-
-    else:
-        # Fallback to CollisionFreeSpeedModel
-        return jps.CollisionFreeSpeedModelTordeux2016State(
-            radius=radius, desired_speed=params.get("v0", 1.2)
-        )
-
-
 def build_geometry(walkable_polygon) -> jps.Geometry:
     """Single-region JuPedSim geometry of the walkable polygon."""
     builder = jps.GeometryBuilder()
@@ -199,29 +97,6 @@ def _estimate_max_capacity(polygon, max_radius):
     # over-packed scenarios early with a clear error instead of failing
     # inside the placement call.
     return max(1, math.floor(theoretical * 0.5))
-
-
-def _get_max_agent_radius(params):
-    """Get the radius used for placement spacing.
-
-    Returns the mean radius for both constant and Gaussian distributions,
-    matching the placement behavior of the Web-Based JuPedSim editor. A
-    previous implementation used mean + 3*std as a safety margin for the
-    Gaussian case; that turned out to be too conservative and rejected
-    packings the editor accepts. Initial micro-overlaps from sampled
-    radii above the mean are handled by the simulator's dynamics phase.
-    """
-    groups = params.get(GROUPS_KEY)
-    if groups:
-        return max(_effective_mean_radius(g) for g in groups)
-    return params.get("radius", 0.2)
-
-
-def _effective_mean_radius(group):
-    """The mean radius the sampler uses for a population group."""
-    if group.get("radius_distribution") == "gaussian" and group.get("radius_std"):
-        return max(0.1, min(1.0, group["radius"]))
-    return group["radius"]
 
 
 def _get_distribution_mode_and_count(params):
@@ -267,31 +142,6 @@ def _speed_param(params: dict, canonical: str, legacy: str, default: Any) -> Any
     return default if value is None else value
 
 
-_SPEED_ALIASES = (
-    "desired_speed",
-    "desired_speed_distribution",
-    "desired_speed_std",
-)
-
-
-def _group_params(params, group):
-    """Return ``params`` with radius and speed taken from a population group.
-
-    The speed aliases are dropped so the group's ``v0`` is not shadowed by a
-    legacy ``desired_speed`` on the same area.
-    """
-    merged = {k: v for k, v in params.items() if k not in _SPEED_ALIASES}
-    merged.update(
-        radius=group["radius"],
-        radius_distribution=group["radius_distribution"],
-        radius_std=group["radius_std"],
-        v0=group["v0"],
-        v0_distribution=group["v0_distribution"],
-        v0_std=group["v0_std"],
-    )
-    return merged
-
-
 def _sample_agent_values(params, n_agents, rng):
     """Sample per-agent radius and desired-speed values.
 
@@ -304,104 +154,6 @@ def _sample_agent_values(params, n_agents, rng):
     the largest-share profile.
     """
     radii, v0s, _ = _sample_agent_values_with_profiles(params, n_agents, rng)
-    return radii, v0s
-
-
-def _sample_agent_values_with_profiles(params, n_agents, rng):
-    """Like :func:`_sample_agent_values`, plus each agent's profile id.
-
-    The profile list holds ``None`` for areas without a population mix.
-    Draws from ``rng`` exactly as :func:`_sample_agent_values` does.
-    """
-    groups = params.get(GROUPS_KEY)
-    if not groups:
-        radii, v0s = _sample_flat_values(params, n_agents, rng)
-        return radii, v0s, [None] * n_agents
-    if len(groups) == 1:
-        radii, v0s = _sample_flat_values(_group_params(params, groups[0]), n_agents, rng)
-        return radii, v0s, [groups[0].get("profile")] * n_agents
-    counts = allocate_counts([g["share"] for g in groups], n_agents)
-    labels = rng.permutation(np.repeat(np.arange(len(groups)), counts))
-    radii, v0s = np.empty(n_agents), np.empty(n_agents)
-    for gi, group in enumerate(groups):
-        idx = np.flatnonzero(labels == gi)
-        r, v = _sample_flat_values(_group_params(params, group), len(idx), rng)
-        radii[idx], v0s[idx] = r, v
-    return radii, v0s, [groups[gi].get("profile") for gi in labels]
-
-
-def sample_flow_arrival(params, rng):
-    """Draw one flow arrival's ``(radius, v0)``.
-
-    With a mix of two or more groups the arrival first picks a profile from
-    one uniform draw, then samples that profile; every other area keeps the
-    flat single-agent stream.
-    """
-    radius, v0, _ = sample_flow_arrival_with_profile(params, rng)
-    return radius, v0
-
-
-def sample_flow_arrival_with_profile(params, rng):
-    """Draw one flow arrival's ``(radius, v0, profile)``.
-
-    ``profile`` is the population profile id, or ``None`` for an area
-    without a population mix. Draws from ``rng`` exactly as
-    :func:`sample_flow_arrival` does.
-    """
-    groups = params.get(GROUPS_KEY)
-    if not groups or len(groups) < 2:
-        radii, v0s, profiles = _sample_agent_values_with_profiles(params, 1, rng)
-        return float(radii[0]), float(v0s[0]), profiles[0]
-    u = rng.random_sample()
-    cumulative = 0.0
-    chosen = groups[-1]
-    for group in groups:
-        cumulative += group["share"] / 100
-        if u < cumulative:
-            chosen = group
-            break
-    radii, v0s = _sample_flat_values(_group_params(params, chosen), 1, rng)
-    return float(radii[0]), float(v0s[0]), chosen.get("profile")
-
-
-def _sample_flat_values(params, n_agents, rng):
-    """Sample per-agent radius and desired-speed values from flat params.
-
-    For Gaussian distributions the *mean* is clamped to a safe range
-    BEFORE sampling and the samples themselves are then clipped — without
-    the mean clamp, a mis-configured mean (e.g. radius=2.0) collapses the
-    distribution onto the clip ceiling and destroys variance. Clamping
-    the mean first preserves variance while staying inside JuPedSim's
-    accepted range. Constant (non-Gaussian) values pass through
-    unchanged so any radius or speed JuPedSim accepts is honored.
-
-    Accepts ``desired_speed`` as an alias for ``v0`` (and
-    ``desired_speed_distribution`` / ``desired_speed_std`` for the
-    distribution variants) so the public Scenario API and the legacy
-    flow-spawn config can share this function.
-    """
-    raw_radius = params.get("radius", 0.2)
-    raw_v0 = params.get("desired_speed", params.get("v0", 1.2))
-
-    if params.get("radius_distribution") == "gaussian" and params.get("radius_std"):
-        # Why: [0.1, 1.0] m matches the radius range the Web-Based JuPedSim
-        # editor exposes; clamping the mean first preserves variance (see
-        # docstring) instead of collapsing samples onto the clip ceiling.
-        mean_radius = max(0.1, min(1.0, raw_radius))
-        radii = rng.normal(mean_radius, params["radius_std"], n_agents).clip(0.1, 1.0)
-    else:
-        radii = np.full(n_agents, raw_radius)
-
-    v0_dist = params.get("desired_speed_distribution", params.get("v0_distribution"))
-    v0_std = params.get("desired_speed_std", params.get("v0_std"))
-    if v0_dist == "gaussian" and v0_std:
-        # Why: [0.1, 5.0] m/s matches the editor's desired-speed range; mean
-        # is clamped first for the same reason as radius above.
-        mean_v0 = max(0.1, min(5.0, raw_v0))
-        v0s = rng.normal(mean_v0, v0_std, n_agents).clip(0.1, 5.0)
-    else:
-        v0s = np.full(n_agents, raw_v0)
-
     return radii, v0s
 
 
@@ -482,113 +234,6 @@ def _normalize_variant_weights(
         weights = [1.0] * len(weights)
         total_weight = float(len(weights))
     return weights, total_weight
-
-
-def _spawn_area_polygons(geometry):
-    """Flatten a spawn geometry into its polygon components."""
-    if geometry is None or geometry.is_empty:
-        return []
-    if geometry.geom_type == "Polygon":
-        return [geometry]
-    if geometry.geom_type == "MultiPolygon":
-        return [poly for poly in getattr(geometry, "geoms", []) if not poly.is_empty]
-    if geometry.geom_type == "GeometryCollection":
-        polygons = []
-        for geom in getattr(geometry, "geoms", []):
-            polygons.extend(_spawn_area_polygons(geom))
-        return polygons
-    return []
-
-
-def _placeable_spawn_polygons(geometry, distance_to_polygon):
-    """Spawn polygons that can hold at least one agent.
-
-    Why: a start area that crosses an obstacle by a few centimetres leaves
-    slivers on the far side, and jupedsim raises on any piece where no point
-    keeps ``distance_to_polygon`` from the boundary, failing the whole run.
-    """
-    return [
-        polygon
-        for polygon in _spawn_area_polygons(geometry)
-        if not polygon.buffer(-distance_to_polygon).is_empty
-    ]
-
-
-def _no_placeable_piece_error(distance_to_polygon):
-    return ValueError(
-        "No part of the spawn area is wide enough for one agent of radius "
-        f"{distance_to_polygon:.2f} m once obstacles are cut out. Enlarge the "
-        "start area or move it away from the obstacle."
-    )
-
-
-def _distribute_positions_until_filled(
-    spawn_area, distance_to_agents, distance_to_polygon, seed
-):
-    """Return shuffled candidate positions across all connected spawn polygons.
-
-    Pieces where jupedsim cannot sample a first point are skipped. Raises
-    ``ValueError`` when the spawn area is not empty but no piece holds an agent.
-    """
-    pieces = _spawn_area_polygons(spawn_area)
-    if not pieces:
-        return []
-
-    positions = []
-    for index, polygon in enumerate(
-        _placeable_spawn_polygons(spawn_area, distance_to_polygon)
-    ):
-        try:
-            positions.extend(
-                jps.distribute_until_filled(
-                    polygon=polygon,
-                    distance_to_agents=distance_to_agents,
-                    distance_to_polygon=distance_to_polygon,
-                    seed=seed + index,
-                )
-            )
-        except jps.distributions.IncorrectParameterError:
-            # Why: erosion can leave a strip so thin that jupedsim's random
-            # sampling never hits it; such a piece holds no agent.
-            continue
-    if not positions:
-        raise _no_placeable_piece_error(distance_to_polygon)
-
-    shuffle_rng = random.Random(seed)
-    shuffle_rng.shuffle(positions)
-    return positions
-
-
-def _distribute_positions_by_number(
-    spawn_area, number_of_agents, distance_to_agents, distance_to_polygon, seed
-):
-    """Place a fixed number of agents across all connected spawn polygons."""
-    if number_of_agents <= 0 or not _spawn_area_polygons(spawn_area):
-        return []
-    polygons = _placeable_spawn_polygons(spawn_area, distance_to_polygon)
-    if not polygons:
-        raise _no_placeable_piece_error(distance_to_polygon)
-
-    if len(polygons) == 1:
-        return jps.distribute_by_number(
-            polygon=polygons[0],
-            number_of_agents=number_of_agents,
-            distance_to_agents=distance_to_agents,
-            distance_to_polygon=distance_to_polygon,
-            seed=seed,
-        )
-
-    candidate_positions = _distribute_positions_until_filled(
-        spawn_area=spawn_area,
-        distance_to_agents=distance_to_agents,
-        distance_to_polygon=distance_to_polygon,
-        seed=seed,
-    )
-    if number_of_agents > len(candidate_positions):
-        raise ValueError(
-            f"Requested {number_of_agents} agents but only {len(candidate_positions)} positions fit in the connected spawn regions."
-        )
-    return candidate_positions[:number_of_agents]
 
 
 def _place_by_number(spawn_area, params, requested_count, seed):
@@ -2128,7 +1773,6 @@ def _is_routing_split_node(stage_key: Any) -> bool:
         or stage_key.startswith("jps-waypoints_")
         or stage_key.startswith("jps-waiting_polygons_")
     )
-
 
 
 def _create_journeys_v2(

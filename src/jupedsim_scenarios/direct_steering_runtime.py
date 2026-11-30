@@ -3,16 +3,7 @@ import random
 from typing import Any
 
 from . import simulation_init
-
-
-def normalize_speed_factor(value: Any) -> float:
-    try:
-        speed_factor = float(value)
-    except (TypeError, ValueError):
-        return 1.0
-    if not math.isfinite(speed_factor) or speed_factor < 0.0:
-        return 1.0
-    return min(speed_factor, 3.0)
+from .speed import normalize_speed_factor
 
 
 def random_point_in_polygon(polygon, rng, min_clearance: float = 0.2):
@@ -107,7 +98,6 @@ def body_intersects_polygon(x, y, polygon, agent_radius):
         return polygon.distance(Point(float(x), float(y))) <= max(0.0, float(agent_radius))
     except Exception:
         return False
-
 
 
 def sample_wait_time(stage_cfg, base_seed, step_index):

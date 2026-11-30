@@ -14,8 +14,8 @@ from shapely.geometry import Polygon
 from jupedsim_scenarios import Scenario, run_scenario
 from jupedsim_scenarios.engine_input import engine_ids, to_engine_input
 from jupedsim_scenarios.format_v3 import MODEL_TYPES, ScenarioFormatError
+from jupedsim_scenarios.model import _MODEL_BUILDERS
 from jupedsim_scenarios.population import resolve_groups, validate_population
-from jupedsim_scenarios.runner import _MODEL_BUILDERS
 
 WHOLE_REGION = [[0, 0], [20, 0], [20, 5], [0, 5]]
 

@@ -18,7 +18,7 @@ from format_helpers import bare_document
 
 from jupedsim_scenarios import Scenario, run_scenario
 from jupedsim_scenarios.engine_input import ENGINE_MODEL_NAMES, model_keys, to_engine_input
-from jupedsim_scenarios.runner import _MODEL_BUILDERS, _build_model
+from jupedsim_scenarios.model import _MODEL_BUILDERS, _build_model
 
 # Every engine settings key the translation can write, for any model.
 _FULL_PARAMS = {

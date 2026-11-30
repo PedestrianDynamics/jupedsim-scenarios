@@ -41,12 +41,6 @@ from shapely.geometry import Polygon
 from .agent_parameters import PER_AGENT_FIELDS, _is_number, precedence_warning
 from .agents import StartArea
 from .capacity import DEFAULT_AGENT_RADIUS, max_agents_for_start_area
-from .engine_input import (
-    ENGINE_MODEL_NAMES,
-    PROFILE_FIELDS,
-    model_keys,
-    model_section,
-)
 from .format_v3 import (
     MAX_SEED,
     MODEL_TYPES,
@@ -57,7 +51,8 @@ from .format_v3 import (
     validate,
 )
 from .geometry import area_of, build_geometry
-from .population import PopulationMixError
+from .model import ENGINE_MODEL_NAMES, model_keys, model_section
+from .population import PROFILE_FIELDS, PopulationMixError
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -85,52 +80,6 @@ def _defer_precedence_warnings():
         yield collected
     finally:
         _deferred_precedence.reset(token)
-
-
-# ---------------------------------------------------------------------------
-# Model factory
-# ---------------------------------------------------------------------------
-
-# Keys are the model names of the scenario JSON; each maps to the JuPedSim
-# class that implements it.
-_MODEL_BUILDERS = {
-    "CollisionFreeSpeedModel": lambda p: jps.CollisionFreeSpeedModelTordeux2016(
-        strength_neighbor_repulsion=p.get("strength_neighbor_repulsion", 2.6),
-        range_neighbor_repulsion=p.get("range_neighbor_repulsion", 0.1),
-    ),
-    # V2 and V3 take their repulsion params per agent (set in
-    # simulation_init), so the operational model itself takes no args.
-    "CollisionFreeSpeedModelV2": lambda _: jps.CollisionFreeSpeedModel(),
-    "CollisionFreeSpeedModelV3": lambda _: jps.MotivationCollisionFreeSpeedModel(),
-    "WarpDriverModel": lambda p: jps.WarpDriverModel(
-        time_horizon=p.get("wd_time_horizon", 2.0),
-        step_size=p.get("wd_step_size", 0.5),
-        sigma=p.get("wd_sigma", 0.3),
-        time_uncertainty=p.get("wd_time_uncertainty", 0.5),
-        velocity_uncertainty_x=p.get("wd_velocity_uncertainty_x", 0.2),
-        velocity_uncertainty_y=p.get("wd_velocity_uncertainty_y", 0.2),
-    ),
-    "AnticipationVelocityModel": lambda _: jps.AnticipationVelocityModel(),
-    "GeneralizedCentrifugalForceModel": lambda p: jps.GeneralizedCentrifugalForceModel(
-        strength_neighbor_repulsion=p.get("gcfm_strength_neighbor_repulsion", 0.3),
-        strength_wall_repulsion=p.get("gcfm_strength_geometry_repulsion", 0.2),
-        max_neighbor_interaction_distance=p.get("gcfm_max_neighbor_interaction_distance", 2.0),
-        max_geometry_interaction_distance=p.get("gcfm_max_geometry_interaction_distance", 2.0),
-        max_neighbor_repulsion_force=p.get("gcfm_max_neighbor_repulsion_force", 9.0),
-        max_geometry_repulsion_force=p.get("gcfm_max_geometry_repulsion_force", 3.0),
-    ),
-    "SocialForceModel": lambda p: jps.SocialForceModel(
-        body_force=p.get("sfm_body_force", 120000),
-        friction=p.get("sfm_friction", 240000),
-    ),
-}
-
-
-def _build_model(model_type: str, sim_params: dict):
-    builder = _MODEL_BUILDERS.get(model_type)
-    if builder is None:
-        raise ValueError(f"Unknown model type: {model_type}. Available: {list(_MODEL_BUILDERS)}")
-    return builder(sim_params)
 
 
 # ---------------------------------------------------------------------------

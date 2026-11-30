@@ -14,17 +14,28 @@ zones overlap, the factor furthest from 1 wins.
 from __future__ import annotations
 
 import heapq
+import math
 from dataclasses import dataclass
+from typing import Any
 
 import jupedsim as jps
 from shapely.geometry import Polygon
 
-from .direct_steering_runtime import normalize_speed_factor
 from .format_v3 import ScenarioFormatError
 from .geometry import BuiltGeometry
 
 # Elapsed time is a multiple of dt; compare release times with some slack.
 _SLACK = 1e-9
+
+
+def normalize_speed_factor(value: Any) -> float:
+    try:
+        speed_factor = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    if not math.isfinite(speed_factor) or speed_factor < 0.0:
+        return 1.0
+    return min(speed_factor, 3.0)
 
 
 @dataclass(frozen=True)
